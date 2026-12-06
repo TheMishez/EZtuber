@@ -28,6 +28,7 @@ function normalize(raw, id) {
       hotkey: typeof s.hotkey === 'string' ? s.hotkey.slice(0, 64) : '',
       midi: typeof s.midi === 'string' ? s.midi.slice(0, 16) : '',
       gamepad: typeof s.gamepad === 'string' ? s.gamepad.slice(0, 32) : '',
+      mouse: ['Middle', 'Mouse4', 'Mouse5'].includes(s.mouse) ? s.mouse : '',
       effects: { float: !!(s.effects && s.effects.float), dimQuiet: !!(s.effects && s.effects.dimQuiet) },
       images: Object.fromEntries(SLOTS.map((k) => {
         const f = s.images && s.images[k];
@@ -42,7 +43,7 @@ function normalize(raw, id) {
 }
 
 function blankState(name) {
-  return { id: newId('s'), name, animation: 'bounce', hotkey: '', midi: '', gamepad: '', effects: { float: false, dimQuiet: false }, images: { idle: null, talk: null, idleBlink: null, talkBlink: null } };
+  return { id: newId('s'), name, animation: 'bounce', hotkey: '', midi: '', gamepad: '', mouse: '', effects: { float: false, dimQuiet: false }, images: { idle: null, talk: null, idleBlink: null, talkBlink: null } };
 }
 
 class AvatarStore {
@@ -102,6 +103,18 @@ class AvatarStore {
   remove(id) {
     const dir = this.dir(id);
     if (dir) fs.rmSync(dir, { recursive: true, force: true });
+  }
+
+  // New avatar from in-memory files (importers). files: [{ name, data: base64 }]
+  createWithFiles(avatar, files) {
+    const id = newId('a');
+    const dir = this.dir(id);
+    for (const f of files) {
+      if (path.basename(f.name) !== f.name || !IMAGE_EXT.includes(path.extname(f.name).toLowerCase())) throw new Error('bad file name ' + f.name);
+    }
+    fs.mkdirSync(dir, { recursive: true });
+    for (const f of files) fs.writeFileSync(path.join(dir, f.name), Buffer.from(f.data, 'base64'));
+    return this.save({ ...avatar, id, rev: 0 });
   }
 
   // Copies an image into the avatar folder and returns its new file name.

@@ -1,4 +1,5 @@
 mod engine;
+mod mouse;
 mod server;
 mod settings;
 mod shared;
@@ -85,6 +86,34 @@ fn register_hotkeys(app: &AppHandle) {
         }
     }
     shared.lock().hotkey_errors = errors;
+    let needs_mouse = shared.lock().engine.uses_mouse();
+    if needs_mouse {
+        ensure_mouse(&shared);
+    }
+}
+
+/// A gamepad or mouse button was pressed: tell the UI (for Learn) and switch state if bound.
+fn on_input(shared: &Shared, source: &str, key: &str) {
+    shared.hub.publish(vec![json!({ "event": "input", "source": source, "key": key })]);
+    shared.with_engine(|e| {
+        let ev = e.state_for_input(source, key).and_then(|id| e.set_state(&id)).unwrap_or_default();
+        ((), ev)
+    });
+}
+
+/// Starts the mouse-button listener (once). Only called when it's actually needed.
+fn ensure_mouse(shared: &Arc<Shared>) -> bool {
+    static STARTED: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *STARTED.get_or_init(|| {
+        let (tx, rx) = std::sync::mpsc::channel::<&'static str>();
+        let sh = shared.clone();
+        let _ = std::thread::Builder::new().name("ez-mouse-events".into()).spawn(move || {
+            for key in rx {
+                on_input(&sh, "mouse", key);
+            }
+        });
+        mouse::start(tx)
+    })
 }
 
 /// Polls gamepads (XInput / Windows.Gaming.Input) on a background thread, so it works
@@ -101,12 +130,7 @@ fn spawn_gamepad_thread(shared: Arc<Shared>) {
                         if button == gilrs::Button::Unknown {
                             continue;
                         }
-                        let key = format!("{button:?}");
-                        shared.hub.publish(vec![json!({ "event": "input", "source": "gamepad", "key": key })]);
-                        shared.with_engine(|e| {
-                            let ev = e.state_for_gamepad(&key).and_then(|id| e.set_state(&id)).unwrap_or_default();
-                            ((), ev)
-                        });
+                        on_input(&shared, "gamepad", &format!("{button:?}"));
                     }
                 }
                 std::thread::sleep(std::time::Duration::from_millis(8));
@@ -208,6 +232,50 @@ async fn import_image(app: AppHandle) -> Result<Option<String>, String> {
     let core = shared.lock();
     let id = core.engine.avatar.as_ref().map(|a| a.id.clone()).ok_or("no active avatar")?;
     core.store.import_image(&id, &path).map(Some)
+}
+
+/// Learn button for mouse triggers: make sure the listener is running.
+#[tauri::command]
+fn start_mouse_listener(shared: Sh<'_>) -> bool {
+    ensure_mouse(shared.inner())
+}
+
+#[derive(serde::Deserialize)]
+struct ImportFile {
+    name: String,
+    /// base64
+    data: String,
+}
+
+/// Picks a text file (e.g. a PNGTuber Plus .save) and returns its name and contents.
+#[tauri::command]
+async fn pick_text_file(app: AppHandle, title: String, filter_name: String, extensions: Vec<String>) -> Result<Option<Value>, String> {
+    let exts: Vec<&str> = extensions.iter().map(String::as_str).collect();
+    let Some(picked) = app.dialog().file().set_title(title).add_filter(filter_name, &exts).blocking_pick_file() else {
+        return Ok(None);
+    };
+    let path = picked.into_path().map_err(|e| e.to_string())?;
+    let size = std::fs::metadata(&path).map_err(|e| e.to_string())?.len();
+    if size > 512 * 1024 * 1024 {
+        return Err("That file is over 512 MB.".into());
+    }
+    let text = std::fs::read_to_string(&path).map_err(|e| e.to_string())?;
+    let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+    Ok(Some(json!({ "name": name, "text": text })))
+}
+
+/// Saves an avatar built by an importer in the UI and switches to it.
+#[tauri::command]
+async fn import_avatar(app: AppHandle, avatar: Avatar, files: Vec<ImportFile>) -> Result<Value, String> {
+    let decoded = files
+        .into_iter()
+        .map(|f| store::base64_decode(&f.data).map(|b| (f.name, b)))
+        .collect::<Result<Vec<_>, _>>()?;
+    let shared = app.state::<Arc<Shared>>().inner().clone();
+    let a = shared.lock().store.create_with_files(avatar, &decoded)?;
+    activate_avatar(&app, a)?;
+    let payload = init_payload(&shared.lock());
+    Ok(payload)
 }
 
 #[tauri::command]
@@ -317,6 +385,9 @@ pub fn run() {
             save_avatar,
             import_image,
             set_mic_talking,
+            start_mouse_listener,
+            pick_text_file,
+            import_avatar,
             set_state,
             set_muted,
             toggle_overlay_window,

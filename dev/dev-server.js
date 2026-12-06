@@ -64,6 +64,12 @@ const commands = {
     return init();
   },
   import_image: () => null, // no native file dialog in browser dev mode
+  start_mouse_listener: () => false,
+  // Dev mode "file picker": returns the file named by EZ_DEV_IMPORT.
+  pick_text_file: () => (process.env.EZ_DEV_IMPORT
+    ? { name: path.basename(process.env.EZ_DEV_IMPORT), text: fs.readFileSync(process.env.EZ_DEV_IMPORT, 'utf8') }
+    : null),
+  import_avatar: ({ avatar, files }) => { activate(store.createWithFiles(avatar, files).id); return init(); },
   set_mic_talking: ({ on }) => engine.setMicTalking(on),
   set_state: ({ id }) => engine.setState(id),
   set_muted: ({ on }) => engine.setMuted(on),
@@ -111,7 +117,7 @@ function extraRoute(req, res, url) {
     const file = path.resolve(UI_DIR, rel);
     if (!file.startsWith(UI_DIR + path.sep) || !fs.existsSync(file)) { res.writeHead(404); res.end(); return true; }
     let data = fs.readFileSync(file);
-    const type = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css' }[path.extname(file)] || 'application/octet-stream';
+    const type = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.png': 'image/png' }[path.extname(file)] || 'application/octet-stream';
     if (rel === 'index.html') data = Buffer.from(data.toString().replace('<script src="app.js">', SHIM + '\n  <script src="app.js">'));
     res.writeHead(200, { 'Content-Type': type, 'Cache-Control': 'no-cache' });
     res.end(data);

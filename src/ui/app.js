@@ -113,7 +113,7 @@
   }
 
   $('addState').onclick = () => {
-    const s = { id: newId(), name: `State ${avatar.states.length + 1}`, animation: 'bounce', hotkey: '', midi: '', gamepad: '', effects: { float: false, dimQuiet: false }, images: { idle: null, talk: null, idleBlink: null, talkBlink: null } };
+    const s = { id: newId(), name: `State ${avatar.states.length + 1}`, animation: 'bounce', hotkey: '', midi: '', gamepad: '', mouse: '', effects: { float: false, dimQuiet: false }, images: { idle: null, talk: null, idleBlink: null, talkBlink: null } };
     edits++;
     avatar.states.push(s);
     selectedId = s.id;
@@ -133,6 +133,7 @@
     $('stHotkey').value = prettyKey(s.hotkey);
     $('stMidi').value = s.midi || '';
     $('stPad').value = s.gamepad || '';
+    $('stMouse').value = s.mouse || '';
     $('fxFloat').checked = !!(s.effects && s.effects.float);
     $('fxDim').checked = !!(s.effects && s.effects.dimQuiet);
     $('stDefault').checked = avatar.defaultState === s.id;
@@ -174,21 +175,30 @@
   $('fxDim').onchange = (e) => editSelected((s) => { fx(s).dimQuiet = e.target.checked; });
 
   // ---------- MIDI + gamepad "Learn" ----------
-  let learning = null; // 'midi' | 'gamepad' | null
+  let learning = null; // 'midi' | 'gamepad' | 'mouse' | null
+  const LEARN_BTN = { midi: 'learnMidi', gamepad: 'learnPad', mouse: 'learnMouse' };
   function setLearning(kind) {
     learning = kind;
-    $('learnMidi').classList.toggle('listening', kind === 'midi');
-    $('learnPad').classList.toggle('listening', kind === 'gamepad');
-    $('learnMidi').textContent = kind === 'midi' ? 'Press…' : 'Learn';
-    $('learnPad').textContent = kind === 'gamepad' ? 'Press…' : 'Learn';
+    for (const [k, id] of Object.entries(LEARN_BTN)) {
+      $(id).classList.toggle('listening', kind === k);
+      $(id).textContent = kind === k ? 'Press…' : 'Learn';
+    }
   }
   function learned(kind, key) {
     if (learning !== kind) return false;
     setLearning(null);
-    editSelected((s) => { if (kind === 'midi') s.midi = key; else s.gamepad = key; });
+    editSelected((s) => { s[kind] = key; });
     renderEditor();
     return true;
   }
+  $('learnMouse').onclick = async () => {
+    if (learning === 'mouse') { setLearning(null); return; }
+    const ok = await invoke('start_mouse_listener').catch(() => false);
+    if (!ok) { toast('Mouse buttons are only supported on Windows.', true); return; }
+    setLearning('mouse');
+    toast('Press middle click, Mouse4 or Mouse5');
+  };
+  $('clearMouse').onclick = () => { editSelected((s) => { s.mouse = ''; }); renderEditor(); };
   $('learnMidi').onclick = () => {
     if (!midiReady) { toast('No MIDI access. Is a MIDI device plugged in?', true); return; }
     setLearning(learning === 'midi' ? null : 'midi');
@@ -199,7 +209,7 @@
 
   // Gamepads are read by the backend (works while minimized); presses arrive as events.
   T.event.listen('ez', ({ payload: m }) => {
-    if (m.event === 'input' && m.source === 'gamepad') learned('gamepad', m.key);
+    if (m.event === 'input' && (m.source === 'gamepad' || m.source === 'mouse')) learned(m.source, m.key);
   });
 
   // MIDI: notes and knobs/buttons (CC >= 64) switch states.
@@ -314,6 +324,19 @@
     delete btn.dataset.armed;
     btn.textContent = 'Delete';
     try { applyInit(await invoke('delete_avatar', { id: avatar.id })); } catch (err) { toast(String(err), true); }
+  };
+  $('importPngtp').onclick = async () => {
+    try {
+      const picked = await invoke('pick_text_file', { title: 'Import a PNGTuber Plus avatar', filterName: 'PNGTuber Plus avatar', extensions: ['save', 'json'] });
+      if (!picked) return;
+      toast('Importing…');
+      const result = await window.EZImport.pngtuberPlus(JSON.parse(picked.text), picked.name);
+      await flushAvatar();
+      applyInit(await invoke('import_avatar', result));
+      toast(`Imported "${result.avatar.name}" with ${result.avatar.states.length} state(s).`);
+    } catch (e) {
+      toast('Import failed: ' + (e.message || e), true);
+    }
   };
   $('openFolder').onclick = () => invoke('open_avatar_folder').catch((e) => toast(String(e), true));
   $('overlayBtn').onclick = async () => {

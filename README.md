@@ -1,9 +1,11 @@
+<p align="center"><img src="assets/ezgg-logo.png" alt="EZGG" width="360"></p>
+
 # EZ Tuber
 
 A free, **open-source (MIT)** PNGtuber app by EZGGco. Your avatar reacts to your mic, swaps
 expressions with hotkeys, and drops into OBS as a browser source.
 
-![EZ Tuber](assets/icon.png)
+<p align="center"><img src="assets/icon.png" alt="EZ Tuber icon" width="128"></p>
 
 ## Features
 
@@ -11,11 +13,12 @@ expressions with hotkeys, and drops into OBS as a browser source.
 - **Mic filters**: noise suppression and a low-cut filter for fans, desk bumps and keyboard rumble
 - **Blinking**: optional blink images for idle and talking, at random natural intervals
 - **Effects per state**: hop or shake while talking, gentle idle float, darken when quiet
-- **Unlimited states (expressions)**, each triggered by a global hotkey, a **MIDI** note/knob or a **gamepad** button (with Learn buttons)
+- **Unlimited states (expressions)**, each triggered by a global hotkey, a **MIDI** note/knob, a **gamepad** button or a **mouse** button (Middle / Mouse4 / Mouse5), all with Learn buttons
 - **GIF / APNG / WebP animation**
 - **Mute and push-to-talk** hotkeys (push-to-talk works on key release too)
 - **OBS browser source** with a transparent background (`http://127.0.0.1:7856/overlay/`), or a desktop avatar window (transparent, green, magenta or any colour) for window capture
 - **WebSocket API** for Stream Deck, Touch Portal, chat bots and scripts. See [docs/WEBSOCKET_API.md](docs/WEBSOCKET_API.md)
+- **Import PNGTuber Plus avatars** (`.save`): each costume becomes a state, with idle/talk/blink images rendered from its layers
 - **Simple avatar format**: a folder with `avatar.json` and images. See [docs/AVATAR_FORMAT.md](docs/AVATAR_FORMAT.md)
 - **Lightweight**: Tauri (system WebView2) plus a small std-only Rust server, so it can run alongside your game all stream
 

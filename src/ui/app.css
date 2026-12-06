@@ -5,7 +5,7 @@
   --line: #2a2a2a;
   --text: #ececec;
   --muted: #8d8d8d;
-  --accent: #ffd21f;
+  --accent: #fccd12;
   --accent-ink: #111;
   --danger: #ff5c5c;
   --ok: #5ee07a;
@@ -56,7 +56,9 @@ code { background: var(--panel-2); padding: 1px 5px; border-radius: 4px; font-si
   background: var(--panel);
 }
 .brand { font-weight: 700; font-size: 16px; display: flex; align-items: center; gap: 8px; }
-.logo { background: var(--accent); color: var(--accent-ink); border-radius: 6px; padding: 1px 6px; font-weight: 800; }
+.logo-img { height: 24px; width: auto; display: block; }
+.product { font-weight: 800; font-style: italic; letter-spacing: .02em; font-size: 18px; margin-left: 2px; }
+.brand #version { font-size: 12px; font-weight: 500; }
 .avatar-pick { display: flex; align-items: center; gap: 8px; }
 .avatar-pick select { min-width: 160px; }
 .tabs { margin-left: auto; display: flex; gap: 4px; }

@@ -51,6 +51,8 @@ pub struct AvatarState {
     pub midi: String,
     /// Gamepad button name, e.g. "South" or "DPadUp".
     pub gamepad: String,
+    /// Mouse button: "Middle", "Mouse4" or "Mouse5".
+    pub mouse: String,
     pub effects: Effects,
     pub images: Images,
 }
@@ -125,6 +127,9 @@ pub fn normalize(mut a: Avatar, id: &str) -> Avatar {
         s.hotkey = s.hotkey.chars().take(64).collect();
         s.midi = s.midi.chars().take(16).collect();
         s.gamepad = s.gamepad.chars().take(32).collect();
+        if !["", "Middle", "Mouse4", "Mouse5"].contains(&s.mouse.as_str()) {
+            s.mouse.clear();
+        }
         if !ANIMATIONS.contains(&s.animation.as_str()) {
             s.animation = "bounce".into();
         }
@@ -239,11 +244,67 @@ impl Store {
         Ok(name)
     }
 
+    /// New avatar from in-memory files (used by importers). Files must be images.
+    pub fn create_with_files(&self, mut a: Avatar, files: &[(String, Vec<u8>)]) -> Result<Avatar, String> {
+        let id = new_id("a");
+        let dir = self.dir(&id).ok_or("bad avatar id")?;
+        for (name, _) in files {
+            let ext = name.rsplit('.').next().unwrap_or("").to_lowercase();
+            if !valid_file_name(name) || !IMAGE_EXT.contains(&ext.as_str()) {
+                return Err(format!("bad file name {name}"));
+            }
+        }
+        fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+        for (name, bytes) in files {
+            fs::write(dir.join(name), bytes).map_err(|e| e.to_string())?;
+        }
+        a.id = id;
+        a.rev = 0;
+        self.save(a)
+    }
+
     /// Path to an image inside an avatar folder, refusing anything that escapes it.
     pub fn file_path(&self, id: &str, file: &str) -> Option<PathBuf> {
         if !valid_file_name(file) {
             return None;
         }
         self.dir(id).map(|d| d.join(file))
+    }
+}
+
+/// Standard base64 decoder (importers send images as base64 over IPC).
+pub fn base64_decode(s: &str) -> Result<Vec<u8>, String> {
+    let mut out = Vec::with_capacity(s.len() * 3 / 4);
+    let (mut buf, mut bits) = (0u32, 0u32);
+    for c in s.bytes() {
+        let v = match c {
+            b'A'..=b'Z' => c - b'A',
+            b'a'..=b'z' => c - b'a' + 26,
+            b'0'..=b'9' => c - b'0' + 52,
+            b'+' | b'-' => 62,
+            b'/' | b'_' => 63,
+            b'=' | b'\r' | b'\n' | b' ' => continue,
+            _ => return Err("invalid base64".into()),
+        } as u32;
+        buf = (buf << 6) | v;
+        bits += 6;
+        if bits >= 8 {
+            bits -= 8;
+            out.push((buf >> bits) as u8);
+            buf &= (1 << bits) - 1;
+        }
+    }
+    Ok(out)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn base64_roundtrip() {
+        assert_eq!(base64_decode("aGVsbG8gd29ybGQ=").unwrap(), b"hello world");
+        assert_eq!(base64_decode("TWFu").unwrap(), b"Man");
+        assert!(base64_decode("@@").is_err());
     }
 }

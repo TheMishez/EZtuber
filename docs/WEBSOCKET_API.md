@@ -14,7 +14,7 @@ Every message is one JSON object.
 | `state` | `stateId` | the expression changed |
 | `talking` | `talking` | mouth opened or closed |
 | `muted` | `muted` | mic mute toggled |
-| `input` | `source` (`"gamepad"`), `key` | a gamepad button was pressed (any button, bound or not) |
+| `input` | `source` (`"gamepad"` or `"mouse"`), `key` | a gamepad or mouse button was pressed (mouse only while the mouse listener runs) |
 | `ok` | `cmd` | your command worked |
 | `error` | `cmd`, `error` | your command failed |
 

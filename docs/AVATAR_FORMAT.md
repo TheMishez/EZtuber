@@ -19,6 +19,7 @@ Avatars live in your app data folder (`%APPDATA%\com.ezggco.eztuber\avatars\` on
       "hotkey": "CommandOrControl+Alt+1",
       "midi": "note:60",
       "gamepad": "South",
+      "mouse": "Mouse4",
       "effects": { "float": true, "dimQuiet": false },
       "images": {
         "idle": "happy-idle.svg",
@@ -39,7 +40,15 @@ Avatars live in your app data folder (`%APPDATA%\com.ezggco.eztuber\avatars\` on
   it empty for none.
 - **midi**: `note:<0-127>` (any key press) or `cc:<0-127>` (a knob or button going past halfway). Use the **Learn** button.
 - **gamepad**: a button name such as `South` (A on Xbox), `East`, `North`, `West`, `LeftTrigger`, `RightTrigger2`, `DPadUp`, `Start` or `Select`. Use **Learn**.
+- **mouse**: `Middle`, `Mouse4` or `Mouse5` (Windows). The mouse listener only runs when a state uses one.
 - **effects.float**: a gentle idle sway. **effects.dimQuiet**: darkens the avatar while you're not talking.
 - **id**: letters, numbers, `_` and `-`. The app makes these up for you.
 
 The app fixes anything invalid when it loads, so hand-editing is safe.
+
+## Importing from PNGTuber Plus
+
+Click **Import** and pick a PNGTuber Plus `.save` file. Each distinct costume becomes a state, and
+its layered sprites are flattened into idle, talking, idle+blink and talking+blink images. Sprite
+physics (drag, wobble, squash) can't be flattened, so a costume with wobbling sprites gets the
+**float** effect instead. Animated sprite sheets use their first frame.

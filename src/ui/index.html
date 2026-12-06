@@ -8,13 +8,14 @@
 </head>
 <body>
   <header class="topbar">
-    <div class="brand"><span class="logo">EZ</span> Tuber <span id="version" class="muted"></span></div>
+    <div class="brand"><img src="ezgg-logo.png" class="logo-img" alt="EZGG"><span class="product">Tuber</span> <span id="version" class="muted"></span></div>
     <div class="avatar-pick">
       <label for="avatarSelect" class="muted">Avatar</label>
       <select id="avatarSelect"></select>
       <button id="newAvatar" title="New avatar">New</button>
       <button id="deleteAvatar" class="ghost" title="Delete this avatar">Delete</button>
       <button id="openFolder" class="ghost" title="Open this avatar's folder">Folder</button>
+      <button id="importPngtp" class="ghost" title="Import a PNGTuber Plus .save avatar">Import</button>
     </div>
     <nav class="tabs">
       <button class="tab active" data-tab="avatarTab">Avatar</button>
@@ -79,6 +80,11 @@
             <button id="learnPad" class="ghost">Learn</button>
             <button id="clearPad" class="ghost" title="Clear">×</button>
           </div>
+          <div class="learn-row">
+            <label>Mouse button <input id="stMouse" class="hotkey" readonly placeholder="none"></label>
+            <button id="learnMouse" class="ghost">Learn</button>
+            <button id="clearMouse" class="ghost" title="Clear">×</button>
+          </div>
           <div class="fx">
             <label class="check"><input type="checkbox" id="fxFloat"> Float gently</label>
             <label class="check"><input type="checkbox" id="fxDim"> Darken when quiet</label>
@@ -135,6 +141,7 @@
 
   <div id="toast" class="toast" hidden></div>
 
+  <script src="import-pngtp.js"></script>
   <script src="app.js"></script>
 </body>
 </html>

@@ -91,9 +91,25 @@ impl Engine {
         Some(vec![json!({ "event": "state", "stateId": id })])
     }
 
-    /// The state bound to a gamepad button, if any.
-    pub fn state_for_gamepad(&self, button: &str) -> Option<String> {
-        self.avatar.as_ref()?.states.iter().find(|s| !s.gamepad.is_empty() && s.gamepad == button).map(|s| s.id.clone())
+    /// The state bound to a gamepad or mouse button, if any.
+    pub fn state_for_input(&self, source: &str, key: &str) -> Option<String> {
+        if key.is_empty() {
+            return None;
+        }
+        self.avatar
+            .as_ref()?
+            .states
+            .iter()
+            .find(|s| match source {
+                "gamepad" => s.gamepad == key,
+                "mouse" => s.mouse == key,
+                _ => false,
+            })
+            .map(|s| s.id.clone())
+    }
+
+    pub fn uses_mouse(&self) -> bool {
+        self.avatar.as_ref().is_some_and(|a| a.states.iter().any(|s| !s.mouse.is_empty()))
     }
 
     pub fn step_state(&mut self, dir: i64) -> Option<Vec<Value>> {
@@ -253,8 +269,10 @@ mod tests {
             a.states[1].gamepad = "South".into();
             a.states[1].effects.dim_quiet = true;
         }
-        assert_eq!(e.state_for_gamepad("South").as_deref(), Some("s_b"));
-        assert_eq!(e.state_for_gamepad("North"), None);
+        assert_eq!(e.state_for_input("gamepad", "South").as_deref(), Some("s_b"));
+        assert_eq!(e.state_for_input("gamepad", "North"), None);
+        assert_eq!(e.state_for_input("mouse", "South"), None);
+        assert!(!e.uses_mouse());
         assert_eq!(e.public_avatar()["states"][1]["effects"]["dimQuiet"], true);
     }
 }
