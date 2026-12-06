@@ -181,3 +181,11 @@ main {
   box-shadow: 0 6px 24px #0008;
 }
 .toast.err { border-color: var(--danger); color: var(--danger); }
+
+.learn-row { display: flex; align-items: flex-end; gap: 6px; }
+.learn-row label { flex: 1; }
+.learn-row button { margin-bottom: 12px; padding: 7px 10px; }
+.learn-row button.listening { border-color: var(--accent); color: var(--accent); }
+.fx { display: flex; gap: 16px; margin-bottom: 8px; }
+.fx label.check { margin-bottom: 0; }
+#bgColor { height: 36px; padding: 2px; }

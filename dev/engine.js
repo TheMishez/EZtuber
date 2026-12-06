@@ -31,6 +31,7 @@ class Engine extends EventEmitter {
         id: s.id,
         name: s.name,
         animation: ANIMATIONS.includes(s.animation) ? s.animation : 'bounce',
+        effects: { float: !!(s.effects && s.effects.float), dimQuiet: !!(s.effects && s.effects.dimQuiet) },
         images: {
           idle: url(s.images.idle),
           talk: url(s.images.talk),

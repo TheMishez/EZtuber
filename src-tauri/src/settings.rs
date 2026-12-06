@@ -13,12 +13,16 @@ pub struct Settings {
     pub threshold: f64,
     /// How long to keep "talking" after the level drops below the threshold.
     pub hold_ms: u64,
+    /// Browser/WebView2 noise suppression on the mic.
+    pub noise_suppression: bool,
+    /// High-pass filter (~120 Hz) to ignore desk thumps, fans and keyboard rumble.
+    pub low_cut: bool,
     pub active_avatar_id: Option<String>,
     pub mute_hotkey: String,
     pub ptt_hotkey: String,
     /// When set, the mic is ignored and only push-to-talk opens the mouth.
     pub ptt_only: bool,
-    /// "transparent" or a hex colour like "#00ff00" for the overlay window.
+    /// "transparent" or any hex colour like "#00ff00" for the avatar window.
     pub overlay_bg: String,
 }
 
@@ -29,6 +33,8 @@ impl Default for Settings {
             mic_device_id: String::new(),
             threshold: 30.0,
             hold_ms: 250,
+            noise_suppression: false,
+            low_cut: false,
             active_avatar_id: None,
             mute_hotkey: "CommandOrControl+Alt+M".into(),
             ptt_hotkey: String::new(),

@@ -25,7 +25,10 @@ function normalize(raw, id) {
       id: validId(s.id) ? s.id : newId('s'),
       name: String(s.name || 'State').slice(0, 60),
       animation: ['bounce', 'shake', 'none'].includes(s.animation) ? s.animation : 'bounce',
-      hotkey: typeof s.hotkey === 'string' ? s.hotkey : '',
+      hotkey: typeof s.hotkey === 'string' ? s.hotkey.slice(0, 64) : '',
+      midi: typeof s.midi === 'string' ? s.midi.slice(0, 16) : '',
+      gamepad: typeof s.gamepad === 'string' ? s.gamepad.slice(0, 32) : '',
+      effects: { float: !!(s.effects && s.effects.float), dimQuiet: !!(s.effects && s.effects.dimQuiet) },
       images: Object.fromEntries(SLOTS.map((k) => {
         const f = s.images && s.images[k];
         // Only bare file names inside the avatar folder.
@@ -39,7 +42,7 @@ function normalize(raw, id) {
 }
 
 function blankState(name) {
-  return { id: newId('s'), name, animation: 'bounce', hotkey: '', images: { idle: null, talk: null, idleBlink: null, talkBlink: null } };
+  return { id: newId('s'), name, animation: 'bounce', hotkey: '', midi: '', gamepad: '', effects: { float: false, dimQuiet: false }, images: { idle: null, talk: null, idleBlink: null, talkBlink: null } };
 }
 
 class AvatarStore {

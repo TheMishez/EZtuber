@@ -17,7 +17,7 @@ const UI_DIR = path.join(ROOT, 'src', 'ui');
 const store = new AvatarStore(path.join(DATA, 'avatars'));
 const settingsPath = path.join(DATA, 'settings.json');
 let settings = {
-  port: PORT, micDeviceId: '', threshold: 30, holdMs: 250, activeAvatarId: null,
+  port: PORT, micDeviceId: '', threshold: 30, holdMs: 250, noiseSuppression: false, lowCut: false, activeAvatarId: null,
   muteHotkey: 'CommandOrControl+Alt+M', pttHotkey: '', pttOnly: false, overlayBg: 'transparent',
 };
 try { settings = { ...settings, ...JSON.parse(fs.readFileSync(settingsPath, 'utf8')) }; } catch { /* first run */ }

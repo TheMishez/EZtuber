@@ -14,6 +14,14 @@ html, body {
   align-items: flex-end;
   justify-content: center;
 }
+#floater { width: 100%; height: 100%; transform-origin: 50% 100%; }
+#floater.float { animation: float 3.2s ease-in-out infinite; }
+@keyframes float {
+  0%, 100% { transform: translateY(0) rotate(0); }
+  25% { transform: translateY(-1.2%) rotate(-.6deg); }
+  50% { transform: translateY(-.4%) rotate(0); }
+  75% { transform: translateY(-1.4%) rotate(.6deg); }
+}
 #mover {
   width: 100%;
   height: 100%;
@@ -28,7 +36,9 @@ html, body {
   object-fit: contain;
   image-rendering: auto;
   pointer-events: none;
+  transition: filter 120ms ease;
 }
+#avatar.dim { filter: brightness(.55); }
 #mover.hop { animation: hop 220ms cubic-bezier(.3, .7, .4, 1); }
 #mover.shake { animation: shake 160ms linear infinite; }
 @keyframes hop {
@@ -72,5 +82,5 @@ html, body {
 body.window { cursor: grab; }
 body.window:hover #hint { opacity: 1; }
 @media (prefers-reduced-motion: reduce) {
-  #mover.hop, #mover.shake { animation: none; }
+  #mover.hop, #mover.shake, #floater.float { animation: none; }
 }

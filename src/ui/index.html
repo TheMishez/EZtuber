@@ -69,6 +69,20 @@
             </select>
           </label>
           <label>Hotkey <input id="stHotkey" class="hotkey" readonly placeholder="Click, then press keys"></label>
+          <div class="learn-row">
+            <label>MIDI <input id="stMidi" class="hotkey" readonly placeholder="none"></label>
+            <button id="learnMidi" class="ghost">Learn</button>
+            <button id="clearMidi" class="ghost" title="Clear">×</button>
+          </div>
+          <div class="learn-row">
+            <label>Gamepad button <input id="stPad" class="hotkey" readonly placeholder="none"></label>
+            <button id="learnPad" class="ghost">Learn</button>
+            <button id="clearPad" class="ghost" title="Clear">×</button>
+          </div>
+          <div class="fx">
+            <label class="check"><input type="checkbox" id="fxFloat"> Float gently</label>
+            <label class="check"><input type="checkbox" id="fxDim"> Darken when quiet</label>
+          </div>
           <div class="slots">
             <div class="slot" data-slot="idle"><span>Idle</span><div class="thumb"></div><div class="slot-btns"><button class="pick">Choose</button><button class="clear ghost">Clear</button></div></div>
             <div class="slot" data-slot="talk"><span>Talking</span><div class="thumb"></div><div class="slot-btns"><button class="pick">Choose</button><button class="clear ghost">Clear</button></div></div>
@@ -88,6 +102,8 @@
         <label>Microphone <select id="micSelect"></select></label>
         <label>Talk threshold <input type="number" id="threshold" min="0" max="100" step="1"></label>
         <label>Hold after talking (ms) <input type="number" id="holdMs" min="0" max="2000" step="10"></label>
+        <label class="check"><input type="checkbox" id="noiseSuppression"> Noise suppression</label>
+        <label class="check"><input type="checkbox" id="lowCut"> Low-cut filter (ignores fans, desk bumps)</label>
         <label>Mute hotkey <input id="muteHotkey" class="hotkey" readonly placeholder="Click, then press keys"></label>
         <label>Push-to-talk hotkey <input id="pttHotkey" class="hotkey" readonly placeholder="Click, then press keys"></label>
         <label class="check"><input type="checkbox" id="pttOnly"> Push-to-talk only (ignore mic)</label>
@@ -96,8 +112,10 @@
             <option value="transparent">Transparent</option>
             <option value="#00ff00">Green screen</option>
             <option value="#ff00ff">Magenta screen</option>
+            <option value="custom">Custom colour…</option>
           </select>
         </label>
+        <label id="bgColorWrap" hidden>Custom colour <input type="color" id="bgColor" value="#202020"></label>
         <label>Server port <input type="number" id="port" min="1024" max="65535"></label>
         <p class="muted small">Port changes apply after restarting EZ Tuber. Backspace clears a hotkey field.</p>
         <p id="hotkeyErrors" class="error" hidden></p>

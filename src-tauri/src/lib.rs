@@ -87,6 +87,34 @@ fn register_hotkeys(app: &AppHandle) {
     shared.lock().hotkey_errors = errors;
 }
 
+/// Polls gamepads (XInput / Windows.Gaming.Input) on a background thread, so it works
+/// while the window is minimized. Every press is broadcast as an "input" event (used by
+/// the Learn button) and switches to any state bound to that button.
+fn spawn_gamepad_thread(shared: Arc<Shared>) {
+    std::thread::Builder::new()
+        .name("ez-gamepad".into())
+        .spawn(move || {
+            let Ok(mut pads) = gilrs::Gilrs::new() else { return };
+            loop {
+                while let Some(gilrs::Event { event, .. }) = pads.next_event() {
+                    if let gilrs::EventType::ButtonPressed(button, _) = event {
+                        if button == gilrs::Button::Unknown {
+                            continue;
+                        }
+                        let key = format!("{button:?}");
+                        shared.hub.publish(vec![json!({ "event": "input", "source": "gamepad", "key": key })]);
+                        shared.with_engine(|e| {
+                            let ev = e.state_for_gamepad(&key).and_then(|id| e.set_state(&id)).unwrap_or_default();
+                            ((), ev)
+                        });
+                    }
+                }
+                std::thread::sleep(std::time::Duration::from_millis(8));
+            }
+        })
+        .ok();
+}
+
 fn activate_avatar(app: &AppHandle, a: Avatar) -> Result<(), String> {
     let shared = app.state::<Arc<Shared>>().inner().clone();
     {
@@ -275,6 +303,7 @@ pub fn run() {
             let port = server::start(shared.clone(), preferred_port)?;
             shared.lock().port = port;
 
+            spawn_gamepad_thread(shared.clone());
             app.manage(shared);
             register_hotkeys(app.handle());
             Ok(())

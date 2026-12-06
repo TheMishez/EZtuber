@@ -14,10 +14,11 @@ Every message is one JSON object.
 | `state` | `stateId` | the expression changed |
 | `talking` | `talking` | mouth opened or closed |
 | `muted` | `muted` | mic mute toggled |
+| `input` | `source` (`"gamepad"`), `key` | a gamepad button was pressed (any button, bound or not) |
 | `ok` | `cmd` | your command worked |
 | `error` | `cmd`, `error` | your command failed |
 
-`avatar.states[].images` has URLs (relative to `http://127.0.0.1:<port>`) for `idle`, `talk`,
+`avatar.states[].effects` has `float` and `dimQuiet`. `avatar.states[].images` has URLs (relative to `http://127.0.0.1:<port>`) for `idle`, `talk`,
 `idleBlink`, `talkBlink` (any can be `null`).
 
 ## Commands (you → server)

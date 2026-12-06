@@ -5,6 +5,7 @@
   const params = new URLSearchParams(location.search);
   const img = document.getElementById('avatar');
   const mover = document.getElementById('mover');
+  const floater = document.getElementById('floater');
   const empty = document.getElementById('empty');
 
   const bg = (params.get('bg') || '').replace(/[^0-9a-f]/gi, '');
@@ -43,6 +44,7 @@
     if (!url) {
       img.hidden = true;
       empty.hidden = false;
+      floater.classList.remove('float');
       empty.textContent = avatar ? `No image set for "${s ? s.name : '?'}" yet` : 'Waiting for EZ Tuber…';
       return;
     }
@@ -50,6 +52,9 @@
     img.hidden = false;
     if (img.getAttribute('src') !== url) img.src = url;
     mover.classList.toggle('shake', talking && s.animation === 'shake');
+    const fx = s.effects || {};
+    floater.classList.toggle('float', !!fx.float);
+    img.classList.toggle('dim', !!fx.dimQuiet && !talking);
   }
 
   function hop() {

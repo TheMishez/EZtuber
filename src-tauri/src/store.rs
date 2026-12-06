@@ -33,11 +33,25 @@ pub struct Images {
 
 #[derive(Serialize, Deserialize, Clone, Default, Debug)]
 #[serde(rename_all = "camelCase", default)]
+pub struct Effects {
+    /// Gentle idle sway so a still image looks alive.
+    pub float: bool,
+    /// Darken the avatar while you're quiet.
+    pub dim_quiet: bool,
+}
+
+#[derive(Serialize, Deserialize, Clone, Default, Debug)]
+#[serde(rename_all = "camelCase", default)]
 pub struct AvatarState {
     pub id: String,
     pub name: String,
     pub animation: String,
     pub hotkey: String,
+    /// MIDI trigger, e.g. "note:60" or "cc:21".
+    pub midi: String,
+    /// Gamepad button name, e.g. "South" or "DPadUp".
+    pub gamepad: String,
+    pub effects: Effects,
     pub images: Images,
 }
 
@@ -108,6 +122,9 @@ pub fn normalize(mut a: Avatar, id: &str) -> Avatar {
         if s.name.trim().is_empty() {
             s.name = "State".into();
         }
+        s.hotkey = s.hotkey.chars().take(64).collect();
+        s.midi = s.midi.chars().take(16).collect();
+        s.gamepad = s.gamepad.chars().take(32).collect();
         if !ANIMATIONS.contains(&s.animation.as_str()) {
             s.animation = "bounce".into();
         }

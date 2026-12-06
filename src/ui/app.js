@@ -113,7 +113,7 @@
   }
 
   $('addState').onclick = () => {
-    const s = { id: newId(), name: `State ${avatar.states.length + 1}`, animation: 'bounce', hotkey: '', images: { idle: null, talk: null, idleBlink: null, talkBlink: null } };
+    const s = { id: newId(), name: `State ${avatar.states.length + 1}`, animation: 'bounce', hotkey: '', midi: '', gamepad: '', effects: { float: false, dimQuiet: false }, images: { idle: null, talk: null, idleBlink: null, talkBlink: null } };
     edits++;
     avatar.states.push(s);
     selectedId = s.id;
@@ -131,6 +131,10 @@
     set($('stName'), s.name);
     $('stAnim').value = s.animation;
     $('stHotkey').value = prettyKey(s.hotkey);
+    $('stMidi').value = s.midi || '';
+    $('stPad').value = s.gamepad || '';
+    $('fxFloat').checked = !!(s.effects && s.effects.float);
+    $('fxDim').checked = !!(s.effects && s.effects.dimQuiet);
     $('stDefault').checked = avatar.defaultState === s.id;
     $('deleteState').disabled = avatar.states.length <= 1;
     for (const slot of document.querySelectorAll('.slot')) {
@@ -165,6 +169,61 @@
 
   $('stName').oninput = (e) => editSelected((s) => { s.name = e.target.value; });
   $('stAnim').onchange = (e) => editSelected((s) => { s.animation = e.target.value; });
+  const fx = (s) => (s.effects = s.effects || { float: false, dimQuiet: false });
+  $('fxFloat').onchange = (e) => editSelected((s) => { fx(s).float = e.target.checked; });
+  $('fxDim').onchange = (e) => editSelected((s) => { fx(s).dimQuiet = e.target.checked; });
+
+  // ---------- MIDI + gamepad "Learn" ----------
+  let learning = null; // 'midi' | 'gamepad' | null
+  function setLearning(kind) {
+    learning = kind;
+    $('learnMidi').classList.toggle('listening', kind === 'midi');
+    $('learnPad').classList.toggle('listening', kind === 'gamepad');
+    $('learnMidi').textContent = kind === 'midi' ? 'Press…' : 'Learn';
+    $('learnPad').textContent = kind === 'gamepad' ? 'Press…' : 'Learn';
+  }
+  function learned(kind, key) {
+    if (learning !== kind) return false;
+    setLearning(null);
+    editSelected((s) => { if (kind === 'midi') s.midi = key; else s.gamepad = key; });
+    renderEditor();
+    return true;
+  }
+  $('learnMidi').onclick = () => {
+    if (!midiReady) { toast('No MIDI access. Is a MIDI device plugged in?', true); return; }
+    setLearning(learning === 'midi' ? null : 'midi');
+  };
+  $('learnPad').onclick = () => setLearning(learning === 'gamepad' ? null : 'gamepad');
+  $('clearMidi').onclick = () => { editSelected((s) => { s.midi = ''; }); renderEditor(); };
+  $('clearPad').onclick = () => { editSelected((s) => { s.gamepad = ''; }); renderEditor(); };
+
+  // Gamepads are read by the backend (works while minimized); presses arrive as events.
+  T.event.listen('ez', ({ payload: m }) => {
+    if (m.event === 'input' && m.source === 'gamepad') learned('gamepad', m.key);
+  });
+
+  // MIDI: notes and knobs/buttons (CC >= 64) switch states.
+  let midiReady = false;
+  async function startMidi() {
+    if (!navigator.requestMIDIAccess) return;
+    try {
+      const access = await navigator.requestMIDIAccess();
+      midiReady = true;
+      const hook = () => { for (const input of access.inputs.values()) input.onmidimessage = onMidi; };
+      access.onstatechange = hook;
+      hook();
+    } catch { /* no permission or no MIDI support */ }
+  }
+  function onMidi(e) {
+    const [status, a, b] = e.data;
+    const type = status & 0xf0;
+    let key = null;
+    if (type === 0x90 && b > 0) key = `note:${a}`;
+    else if (type === 0xb0 && b >= 64) key = `cc:${a}`;
+    if (!key || learned('midi', key) || !avatar) return;
+    const s = avatar.states.find((x) => x.midi === key);
+    if (s) invoke('set_state', { id: s.id });
+  }
   $('stDefault').onchange = (e) => { if (e.target.checked) { edits++; avatar.defaultState = selectedId; saveAvatar(); } else renderEditor(); };
   $('deleteState').onclick = () => {
     if (avatar.states.length <= 1) return;
@@ -287,7 +346,12 @@
     $('muteHotkey').value = prettyKey(settings.muteHotkey);
     $('pttHotkey').value = prettyKey(settings.pttHotkey);
     $('pttOnly').checked = settings.pttOnly;
-    $('overlayBg').value = ['transparent', '#00ff00', '#ff00ff'].includes(settings.overlayBg) ? settings.overlayBg : 'transparent';
+    $('noiseSuppression').checked = !!settings.noiseSuppression;
+    $('lowCut').checked = !!settings.lowCut;
+    const preset = ['transparent', '#00ff00', '#ff00ff'].includes(settings.overlayBg);
+    $('overlayBg').value = preset ? settings.overlayBg : 'custom';
+    $('bgColorWrap').hidden = preset;
+    if (!preset && /^#[0-9a-f]{6}$/i.test(settings.overlayBg)) $('bgColor').value = settings.overlayBg;
     $('port').value = settings.port;
     $('meterThreshold').style.left = settings.threshold + '%';
   }
@@ -303,7 +367,15 @@
     if (settings.pttOnly) invoke('set_mic_talking', { on: false });
     saveSettings();
   };
-  $('overlayBg').onchange = (e) => { settings.overlayBg = e.target.value; saveSettings(); };
+  $('overlayBg').onchange = (e) => {
+    settings.overlayBg = e.target.value === 'custom' ? $('bgColor').value : e.target.value;
+    renderSettings();
+    saveSettings();
+    toast('Reopen the avatar window to apply.');
+  };
+  $('bgColor').onchange = (e) => { settings.overlayBg = e.target.value; saveSettings(); };
+  $('noiseSuppression').onchange = (e) => { settings.noiseSuppression = e.target.checked; saveSettings(); startMic(); };
+  $('lowCut').onchange = (e) => { settings.lowCut = e.target.checked; saveSettings(); startMic(); };
   $('port').onchange = (e) => { settings.port = clamp(Math.round(+e.target.value || 7856), 1024, 65535); saveSettings(); toast('Restart EZ Tuber to use the new port.'); };
   $('micSelect').onchange = (e) => { settings.micDeviceId = e.target.value; saveSettings(); startMic(); };
 
@@ -342,7 +414,7 @@
       audio.ctx.close();
       audio = null;
     }
-    const constraints = (id) => ({ audio: { deviceId: id ? { exact: id } : undefined, echoCancellation: false, noiseSuppression: false, autoGainControl: false } });
+    const constraints = (id) => ({ audio: { deviceId: id ? { exact: id } : undefined, echoCancellation: false, noiseSuppression: !!settings.noiseSuppression, autoGainControl: false } });
     try {
       let stream;
       try {
@@ -356,7 +428,14 @@
       const node = new AudioWorkletNode(ctx, 'ez-level');
       const silent = ctx.createGain();
       silent.gain.value = 0; // keeps the graph pulling audio without playing your mic back
-      ctx.createMediaStreamSource(stream).connect(node).connect(silent).connect(ctx.destination);
+      let src = ctx.createMediaStreamSource(stream);
+      if (settings.lowCut) {
+        const hp = ctx.createBiquadFilter();
+        hp.type = 'highpass';
+        hp.frequency.value = 120;
+        src = src.connect(hp);
+      }
+      src.connect(node).connect(silent).connect(ctx.destination);
       node.port.onmessage = (e) => onLevel(e.data);
       audio = { ctx, stream };
       if (ctx.state !== 'running') ctx.resume().catch(() => {});
@@ -401,5 +480,6 @@
     }
     drawMeter();
     startMic();
+    startMidi();
   })();
 })();

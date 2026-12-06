@@ -42,6 +42,7 @@ impl Engine {
                 "id": s.id,
                 "name": s.name,
                 "animation": s.animation,
+                "effects": { "float": s.effects.float, "dimQuiet": s.effects.dim_quiet },
                 "images": {
                     "idle": url(&s.images.idle),
                     "talk": url(&s.images.talk),
@@ -88,6 +89,11 @@ impl Engine {
         }
         self.state_id = Some(id.clone());
         Some(vec![json!({ "event": "state", "stateId": id })])
+    }
+
+    /// The state bound to a gamepad button, if any.
+    pub fn state_for_gamepad(&self, button: &str) -> Option<String> {
+        self.avatar.as_ref()?.states.iter().find(|s| !s.gamepad.is_empty() && s.gamepad == button).map(|s| s.id.clone())
     }
 
     pub fn step_state(&mut self, dir: i64) -> Option<Vec<Value>> {
@@ -238,5 +244,17 @@ mod tests {
         assert_eq!(a.states[0].images.talk.as_deref(), Some("ok.png"));
         assert_eq!(a.states[0].animation, "bounce");
         assert!(a.default_state.is_some());
+    }
+
+    #[test]
+    fn gamepad_binding_and_effects_in_snapshot() {
+        let mut e = engine();
+        if let Some(a) = e.avatar.as_mut() {
+            a.states[1].gamepad = "South".into();
+            a.states[1].effects.dim_quiet = true;
+        }
+        assert_eq!(e.state_for_gamepad("South").as_deref(), Some("s_b"));
+        assert_eq!(e.state_for_gamepad("North"), None);
+        assert_eq!(e.public_avatar()["states"][1]["effects"]["dimQuiet"], true);
     }
 }

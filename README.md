@@ -8,11 +8,13 @@ expressions with hotkeys, and drops into OBS as a browser source.
 ## Features
 
 - **Mic-driven avatar**: idle and talking images, with a draggable threshold on a live level meter and an adjustable hold time
+- **Mic filters**: noise suppression and a low-cut filter for fans, desk bumps and keyboard rumble
 - **Blinking**: optional blink images for idle and talking, at random natural intervals
-- **Unlimited states (expressions)**, each with its own global hotkey
-- **GIF / APNG / WebP animation**, plus a hop or shake animation while talking
+- **Effects per state**: hop or shake while talking, gentle idle float, darken when quiet
+- **Unlimited states (expressions)**, each triggered by a global hotkey, a **MIDI** note/knob or a **gamepad** button (with Learn buttons)
+- **GIF / APNG / WebP animation**
 - **Mute and push-to-talk** hotkeys (push-to-talk works on key release too)
-- **OBS browser source** with a transparent background (`http://127.0.0.1:7856/overlay/`), or a desktop avatar window (transparent, green or magenta) for window capture
+- **OBS browser source** with a transparent background (`http://127.0.0.1:7856/overlay/`), or a desktop avatar window (transparent, green, magenta or any colour) for window capture
 - **WebSocket API** for Stream Deck, Touch Portal, chat bots and scripts. See [docs/WEBSOCKET_API.md](docs/WEBSOCKET_API.md)
 - **Simple avatar format**: a folder with `avatar.json` and images. See [docs/AVATAR_FORMAT.md](docs/AVATAR_FORMAT.md)
 - **Lightweight**: Tauri (system WebView2) plus a small std-only Rust server, so it can run alongside your game all stream

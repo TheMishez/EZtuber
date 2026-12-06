@@ -76,6 +76,25 @@ const assert = (c, m) => { if (!c) throw new Error('FAIL: ' + m); console.log('o
   assert(names.length === 3 && names[0].startsWith('Happy Renamed'), 'edits persist: ' + names.join(' | '));
   await frame.locator('#empty').waitFor({ state: 'attached' });
 
+  // Effects: darken when quiet + float.
+  await page.click('#stateList li >> nth=0');
+  await page.check('#fxDim'); await page.check('#fxFloat');
+  await page.waitForFunction(() => {
+    const d = document.querySelector('#preview').contentDocument;
+    return d.getElementById('avatar').classList.contains('dim') && d.getElementById('floater').classList.contains('float');
+  }, null, { timeout: 3000 });
+  assert(true, 'dim-when-quiet and float effects apply in overlay');
+
+  // Noise filters restart the mic without errors.
+  await page.click('.tab[data-tab="settingsTab"]');
+  await page.check('#lowCut'); await page.check('#noiseSuppression');
+  await page.selectOption('#overlayBg', 'custom');
+  assert(await page.isVisible('#bgColor'), 'custom background colour picker shows');
+  await page.waitForTimeout(800);
+  assert(await page.isHidden('#micError'), 'mic restarts cleanly with filters on');
+  await page.click('.tab[data-tab="avatarTab"]');
+  await page.screenshot({ path: '/tmp/ui-editor.png' });
+
   // Bad commands.
   msgs.length = 0;
   ws.send('not json'); ws.send(JSON.stringify({ cmd: 'setState', name: 'nope' })); ws.send(JSON.stringify({ cmd: 'listStates' }));
