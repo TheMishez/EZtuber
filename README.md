@@ -61,7 +61,7 @@ MIT. Use it, fork it, stream with it, ship it. See [LICENSE](LICENSE).
 
 EZ Tuber is an independent project. It contains no code, art or assets from any other PNGtuber
 software and is not affiliated with any of them. The premade avatars are original art
-under the same MIT license, and so are all the premade avatars.
+made for EZ Tuber, under the same MIT license.
 
 ## Releases
 
