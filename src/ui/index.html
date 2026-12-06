@@ -15,7 +15,8 @@
       <button id="newAvatar" title="New avatar">New</button>
       <button id="deleteAvatar" class="ghost" title="Delete this avatar">Delete</button>
       <button id="openFolder" class="ghost" title="Open this avatar's folder">Folder</button>
-      <button id="importPngtp" class="ghost" title="Import a PNGTuber Plus .save avatar">Import</button>
+      <button id="importPngtp" class="ghost" title="Import an .ezavatar file or a PNGTuber Plus .save">Import</button>
+      <button id="exportAvatar" class="ghost" title="Save this avatar as one .ezavatar file to share">Export</button>
     </div>
     <nav class="tabs">
       <button class="tab active" data-tab="avatarTab">Avatar</button>
@@ -23,6 +24,11 @@
       <button class="tab" data-tab="obsTab">OBS / Stream Deck</button>
     </nav>
   </header>
+  <div id="updateBanner" class="update-banner" hidden>
+    <span id="updateText"></span>
+    <button id="updateGet">Download</button>
+    <button id="updateDismiss" class="ghost">Later</button>
+  </div>
 
   <main>
     <!-- Left: states -->
@@ -59,13 +65,22 @@
     <section class="panel side">
       <div id="avatarTab" class="tabpane active">
         <label>Avatar name <input id="avName" maxlength="80"></label>
+        <div class="afk-row">
+          <label>When quiet for a while, switch to
+            <select id="afkState"></select>
+          </label>
+          <label>after (s) <input type="number" id="afkSeconds" min="5" max="3600" step="5"></label>
+        </div>
         <h2>Edit state</h2>
         <div id="editor">
           <label>Name <input id="stName" maxlength="60"></label>
           <label>Animation while talking
             <select id="stAnim">
               <option value="bounce">Hop when you start talking</option>
+              <option value="squash">Squash and stretch when you start talking</option>
               <option value="shake">Shake while talking</option>
+              <option value="wobble">Wobble while talking</option>
+              <option value="pulse">Pulse while talking</option>
               <option value="none">None</option>
             </select>
           </label>
@@ -88,6 +103,11 @@
           <div class="fx">
             <label class="check"><input type="checkbox" id="fxFloat"> Float gently</label>
             <label class="check"><input type="checkbox" id="fxDim"> Darken when quiet</label>
+            <label class="check"><input type="checkbox" id="fxFlip"> Mirror</label>
+          </div>
+          <div class="afk-row">
+            <label>Chat command <input id="stChat" maxlength="32" placeholder="e.g. !tilted"></label>
+            <label>Back after (s) <input type="number" id="stReturn" min="0" max="3600" step="1" title="0 = stay in this state"></label>
           </div>
           <div class="slots">
             <div class="slot" data-slot="idle"><span>Idle</span><div class="thumb"></div><div class="slot-btns"><button class="pick">Choose</button><button class="clear ghost">Clear</button></div></div>
@@ -125,6 +145,27 @@
         <label>Server port <input type="number" id="port" min="1024" max="65535"></label>
         <p class="muted small">Port changes apply after restarting EZ Tuber. Backspace clears a hotkey field.</p>
         <p id="hotkeyErrors" class="error" hidden></p>
+
+        <h2 class="section">Window &amp; startup</h2>
+        <label class="check"><input type="checkbox" id="closeToTray"> Closing the window keeps EZ Tuber running in the tray</label>
+        <label class="check"><input type="checkbox" id="autostart"> Start with Windows</label>
+        <label class="check"><input type="checkbox" id="startMinimized"> Start hidden in the tray</label>
+
+        <h2 class="section">Twitch chat commands</h2>
+        <p class="muted small">Viewers switch your expression by typing a state's chat command (set it in the state editor). Read-only: no login, nothing is posted.</p>
+        <label class="check"><input type="checkbox" id="twitchEnabled"> Enable chat commands</label>
+        <label>Channel <input id="twitchChannel" placeholder="your channel name" maxlength="80"></label>
+        <label>Who can use them
+          <select id="twitchWho">
+            <option value="everyone">Everyone</option>
+            <option value="subs">Subscribers, VIPs and mods</option>
+            <option value="vips">VIPs and mods</option>
+            <option value="mods">Mods only</option>
+            <option value="broadcaster">Only me</option>
+          </select>
+        </label>
+        <label>Cooldown (s) <input type="number" id="twitchCooldown" min="0" max="3600"></label>
+        <p id="twitchStatus" class="muted small">Off</p>
       </div>
 
       <div id="obsTab" class="tabpane">

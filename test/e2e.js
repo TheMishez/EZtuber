@@ -133,6 +133,53 @@ const assert = (c, m) => { if (!c) throw new Error('FAIL: ' + m); console.log('o
   await frame.locator('#avatar[src*="hyped-"]').waitFor({ timeout: 5000 });
   assert(true, 'premade state switching works');
 
+  // New state options: animations, mirror, chat command, return timer, AFK.
+  await page.click('#stateList li >> nth=0');
+  await page.selectOption('#stAnim', 'wobble');
+  await page.check('#fxFlip');
+  await page.fill('#stChat', 'Chill Vibes');
+  await page.locator('#stChat').dispatchEvent('change');
+  assert((await page.inputValue('#stChat')) === '!chillvibes', 'chat command is cleaned up to !chillvibes');
+  await page.fill('#stReturn', '8'); await page.locator('#stReturn').dispatchEvent('change');
+  await page.selectOption('#afkState', { index: 2 });
+  await page.fill('#afkSeconds', '120'); await page.locator('#afkSeconds').dispatchEvent('change');
+  ws.send(JSON.stringify({ cmd: 'setState', name: (await page.locator('#stateList .nm >> nth=0').innerText()).split('\n')[0] }));
+  ws.send(JSON.stringify({ cmd: 'talk', on: true }));
+  await page.waitForFunction(() => {
+    const d = document.querySelector('#preview').contentDocument;
+    return d.getElementById('mover').classList.contains('wobble') && d.getElementById('avatar').classList.contains('flip');
+  }, null, { timeout: 5000 });
+  assert(true, 'wobble animation and mirror apply in overlay');
+  ws.send(JSON.stringify({ cmd: 'talk', on: null }));
+  await page.waitForTimeout(700);
+  await page.reload();
+  await page.waitForSelector('#stateList li');
+  await page.click('#stateList li >> nth=0');
+  assert((await page.inputValue('#stChat')) === '!chillvibes' && (await page.inputValue('#stReturn')) === '8', 'chat command + return timer persist');
+  assert((await page.inputValue('#afkSeconds')) === '120' && (await page.inputValue('#afkState')) !== '', 'AFK settings persist');
+
+  // Startup + Twitch settings persist.
+  await page.click('.tab[data-tab="settingsTab"]');
+  await page.check('#startMinimized');
+  await page.fill('#twitchChannel', 'ezggco'); await page.locator('#twitchChannel').dispatchEvent('change');
+  await page.selectOption('#twitchWho', 'mods');
+  await page.waitForTimeout(700);
+  await page.reload();
+  await page.waitForSelector('#stateList li');
+  assert((await page.inputValue('#twitchChannel')) === 'ezggco' && (await page.inputValue('#twitchWho')) === 'mods' && await page.isChecked('#startMinimized'), 'startup + Twitch settings persist');
+  await page.click('.tab[data-tab="settingsTab"]');
+  await page.screenshot({ path: '/tmp/ui-settings2.png', fullPage: true });
+  await page.click('.tab[data-tab="avatarTab"]');
+
+  // .ezavatar import (second file in the dev import queue).
+  if (process.env.EZ_DEV_IMPORT) {
+    await page.click('#importPngtp');
+    await page.waitForFunction(() => [...document.querySelectorAll('#avatarSelect option')].some((o) => o.selected && o.text === 'Croak (shared)'), null, { timeout: 10000 });
+    await frame.locator('#avatar[src*="chill-idle"]').waitFor({ timeout: 5000 });
+    assert(true, '.ezavatar pack imports and activates');
+    await page.screenshot({ path: '/tmp/ui-editor2.png' });
+  }
+
   // Bad commands.
   msgs.length = 0;
   ws.send('not json'); ws.send(JSON.stringify({ cmd: 'setState', name: 'nope' })); ws.send(JSON.stringify({ cmd: 'listStates' }));

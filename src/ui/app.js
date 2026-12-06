@@ -57,6 +57,7 @@
     if (errs.length) toast(`${errs.length} hotkey(s) failed to register. See Settings.`, true);
 
     renderSettings();
+    if (init.twitch) setTwitchStatus(init.twitch.status, init.twitch.detail);
     renderStates();
     renderEditor();
     renderLive();
@@ -114,7 +115,7 @@
   }
 
   $('addState').onclick = () => {
-    const s = { id: newId(), name: `State ${avatar.states.length + 1}`, animation: 'bounce', hotkey: '', midi: '', gamepad: '', mouse: '', effects: { float: false, dimQuiet: false }, images: { idle: null, talk: null, idleBlink: null, talkBlink: null } };
+    const s = { id: newId(), name: `State ${avatar.states.length + 1}`, animation: 'bounce', hotkey: '', midi: '', gamepad: '', mouse: '', chatCommand: '', returnAfter: 0, effects: { float: false, dimQuiet: false, flip: false }, images: { idle: null, talk: null, idleBlink: null, talkBlink: null } };
     edits++;
     avatar.states.push(s);
     selectedId = s.id;
@@ -137,6 +138,17 @@
     $('stMouse').value = s.mouse || '';
     $('fxFloat').checked = !!(s.effects && s.effects.float);
     $('fxDim').checked = !!(s.effects && s.effects.dimQuiet);
+    $('fxFlip').checked = !!(s.effects && s.effects.flip);
+    set($('stChat'), s.chatCommand || '');
+    set($('stReturn'), s.returnAfter || 0);
+    // AFK (avatar-level)
+    const afk = $('afkState');
+    afk.innerHTML = '';
+    afk.add(new Option('Off', ''));
+    for (const st of avatar.states) afk.add(new Option(st.name, st.id));
+    afk.value = avatar.afkState || '';
+    set($('afkSeconds'), avatar.afkSeconds || 60);
+    $('afkSeconds').disabled = !avatar.afkState;
     $('stDefault').checked = avatar.defaultState === s.id;
     $('deleteState').disabled = avatar.states.length <= 1;
     for (const slot of document.querySelectorAll('.slot')) {
@@ -174,6 +186,19 @@
   const fx = (s) => (s.effects = s.effects || { float: false, dimQuiet: false });
   $('fxFloat').onchange = (e) => editSelected((s) => { fx(s).float = e.target.checked; });
   $('fxDim').onchange = (e) => editSelected((s) => { fx(s).dimQuiet = e.target.checked; });
+  $('fxFlip').onchange = (e) => editSelected((s) => { fx(s).flip = e.target.checked; });
+  $('stChat').oninput = (e) => editSelected((s) => { s.chatCommand = e.target.value; });
+  $('stChat').onchange = (e) => {
+    // Show the cleaned-up form ("Tilted" -> "!tilted") once you're done typing.
+    let v = e.target.value.replace(/\s+/g, '').toLowerCase();
+    if (v && !v.startsWith('!')) v = '!' + v;
+    if (v === '!') v = '';
+    e.target.value = v;
+    editSelected((s) => { s.chatCommand = v; });
+  };
+  $('stReturn').onchange = (e) => editSelected((s) => { s.returnAfter = clamp(Math.round(+e.target.value || 0), 0, 3600); e.target.value = s.returnAfter; });
+  $('afkState').onchange = (e) => { edits++; avatar.afkState = e.target.value || null; if (!avatar.afkSeconds) avatar.afkSeconds = 60; renderEditor(); saveAvatar(); };
+  $('afkSeconds').onchange = (e) => { edits++; avatar.afkSeconds = clamp(Math.round(+e.target.value || 60), 5, 3600); e.target.value = avatar.afkSeconds; saveAvatar(); };
 
   // ---------- MIDI + gamepad "Learn" ----------
   let learning = null; // 'midi' | 'gamepad' | 'mouse' | null
@@ -211,6 +236,8 @@
   // Gamepads are read by the backend (works while minimized); presses arrive as events.
   T.event.listen('ez', ({ payload: m }) => {
     if (m.event === 'input' && (m.source === 'gamepad' || m.source === 'mouse')) learned(m.source, m.key);
+    if (m.event === 'twitch') setTwitchStatus(m.status, m.detail);
+    if (m.event === 'chat') toast(`${m.user} used ${m.command}`);
   });
 
   // MIDI: notes and knobs/buttons (CC >= 64) switch states.
@@ -352,16 +379,26 @@
   };
   $('importPngtp').onclick = async () => {
     try {
-      const picked = await invoke('pick_text_file', { title: 'Import a PNGTuber Plus avatar', filterName: 'PNGTuber Plus avatar', extensions: ['save', 'json'] });
+      const picked = await invoke('pick_text_file', { title: 'Import an avatar', filterName: 'EZ Tuber or PNGTuber Plus avatar', extensions: ['ezavatar', 'save', 'json'] });
       if (!picked) return;
       toast('Importing…');
-      const result = await window.EZImport.pngtuberPlus(JSON.parse(picked.text), picked.name);
+      const data = JSON.parse(picked.text);
+      const result = data && data.format === 'eztuber-avatar-pack'
+        ? { avatar: data.avatar, files: Object.entries(data.files || {}).map(([name, b64]) => ({ name, data: b64 })) }
+        : await window.EZImport.pngtuberPlus(data, picked.name);
       await flushAvatar();
       applyInit(await invoke('import_avatar', result));
       toast(`Imported "${result.avatar.name}" with ${result.avatar.states.length} state(s).`);
     } catch (e) {
       toast('Import failed: ' + (e.message || e), true);
     }
+  };
+  $('exportAvatar').onclick = async () => {
+    try {
+      await flushAvatar();
+      const saved = await invoke('export_avatar');
+      if (saved) toast('Saved ' + saved.split(/[\\/]/).pop());
+    } catch (e) { toast('Export failed: ' + e, true); }
   };
   $('openFolder').onclick = () => invoke('open_avatar_folder').catch((e) => toast(String(e), true));
   $('overlayBtn').onclick = async () => {
@@ -401,6 +438,13 @@
     $('bgColorWrap').hidden = preset;
     if (!preset && /^#[0-9a-f]{6}$/i.test(settings.overlayBg)) $('bgColor').value = settings.overlayBg;
     $('port').value = settings.port;
+    $('closeToTray').checked = !!settings.closeToTray;
+    $('autostart').checked = !!settings.autostart;
+    $('startMinimized').checked = !!settings.startMinimized;
+    $('twitchEnabled').checked = !!settings.twitchEnabled;
+    if (document.activeElement !== $('twitchChannel')) $('twitchChannel').value = settings.twitchChannel || '';
+    $('twitchWho').value = settings.twitchWho || 'everyone';
+    $('twitchCooldown').value = settings.twitchCooldown ?? 10;
     $('meterThreshold').style.left = settings.threshold + '%';
   }
   const saveSettings = debounce(async () => {
@@ -425,6 +469,25 @@
   $('noiseSuppression').onchange = (e) => { settings.noiseSuppression = e.target.checked; saveSettings(); startMic(); };
   $('lowCut').onchange = (e) => { settings.lowCut = e.target.checked; saveSettings(); startMic(); };
   $('port').onchange = (e) => { settings.port = clamp(Math.round(+e.target.value || 7856), 1024, 65535); saveSettings(); toast('Restart EZ Tuber to use the new port.'); };
+  for (const id of ['closeToTray', 'autostart', 'startMinimized', 'twitchEnabled']) {
+    $(id).onchange = (e) => { settings[id] = e.target.checked; saveSettings(); };
+  }
+  $('twitchChannel').onchange = (e) => { settings.twitchChannel = e.target.value.trim(); saveSettings(); };
+  $('twitchWho').onchange = (e) => { settings.twitchWho = e.target.value; saveSettings(); };
+  $('twitchCooldown').onchange = (e) => { settings.twitchCooldown = clamp(Math.round(+e.target.value || 0), 0, 3600); saveSettings(); };
+
+  function setTwitchStatus(status, detail) {
+    const el = $('twitchStatus');
+    const text = {
+      off: 'Off',
+      connecting: `Connecting to #${detail}…`,
+      connected: `Connected to #${detail}. Listening for commands.`,
+      reconnecting: `Reconnecting… (${detail})`,
+      error: detail || 'Error',
+    }[status] || status;
+    el.textContent = text;
+    el.className = 'small ' + (status === 'connected' ? 'ok' : status === 'error' ? 'bad' : 'muted');
+  }
   $('micSelect').onchange = (e) => { settings.micDeviceId = e.target.value; saveSettings(); startMic(); };
 
   // Drag on the meter to set the threshold.
@@ -518,6 +581,33 @@
     requestAnimationFrame(drawMeter);
   }
 
+  // ---------- update check (GitHub releases; no data sent besides the request) ----------
+  const newer = (a, b) => {
+    const pa = a.split('.').map(Number), pb = b.split('.').map(Number);
+    for (let i = 0; i < 3; i++) if ((pa[i] || 0) !== (pb[i] || 0)) return (pa[i] || 0) > (pb[i] || 0);
+    return false;
+  };
+  async function checkForUpdate() {
+    const current = $('version').textContent.replace(/^v/, '');
+    if (!/^\d+\.\d+\.\d+/.test(current)) return; // dev build
+    try {
+      const r = await fetch('https://api.github.com/repos/TheMishez/eztuber/releases/latest', { headers: { Accept: 'application/vnd.github+json' } });
+      if (!r.ok) return;
+      const rel = await r.json();
+      const latest = String(rel.tag_name || '').replace(/^v/, '');
+      let skipped = '';
+      try { skipped = localStorage.getItem('ez-skip-update') || ''; } catch { /* storage off */ }
+      if (!latest || !newer(latest, current) || skipped === latest) return;
+      $('updateText').textContent = `EZ Tuber ${latest} is out (you have ${current}).`;
+      $('updateGet').onclick = () => invoke('open_link', { url: rel.html_url || 'https://github.com/TheMishez/eztuber/releases/latest' });
+      $('updateDismiss').onclick = () => {
+        try { localStorage.setItem('ez-skip-update', latest); } catch { /* storage off */ }
+        $('updateBanner').hidden = true;
+      };
+      $('updateBanner').hidden = false;
+    } catch { /* offline: no banner */ }
+  }
+
   // ---------- boot ----------
   (async () => {
     try {
@@ -529,5 +619,6 @@
     drawMeter();
     startMic();
     startMidi();
+    checkForUpdate();
   })();
 })();

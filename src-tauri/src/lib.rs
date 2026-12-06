@@ -4,6 +4,7 @@ mod server;
 mod settings;
 mod shared;
 mod store;
+mod twitch;
 mod ws;
 
 use serde_json::{json, Value};
@@ -14,6 +15,7 @@ use store::{Avatar, Store};
 use tauri::{AppHandle, Emitter, Manager, State, WebviewUrl, WebviewWindowBuilder};
 use tauri_plugin_dialog::DialogExt;
 use tauri_plugin_global_shortcut::{GlobalShortcutExt, ShortcutState};
+use tauri_plugin_autostart::ManagerExt;
 use tauri_plugin_opener::OpenerExt;
 
 type Sh<'a> = State<'a, Arc<Shared>>;
@@ -29,6 +31,7 @@ fn init_payload(core: &Core) -> Value {
         "overlayUrl": format!("http://127.0.0.1:{}/overlay/", core.port),
         "wsUrl": format!("ws://127.0.0.1:{}/ws", core.port),
         "hotkeyErrors": core.hotkey_errors,
+        "twitch": core.twitch_status,
         "premades": serde_json::from_str::<Value>(store::PREMADE_INDEX).unwrap_or(Value::Null),
     })
 }
@@ -165,11 +168,136 @@ fn save_settings(app: AppHandle, shared: Sh<'_>, settings: Settings) -> Result<V
         let path = core.settings_path.clone();
         // The active avatar is managed by select_avatar; keep the stored one.
         let active = core.settings.active_avatar_id.clone();
-        core.settings = Settings { active_avatar_id: active, ..settings };
+        let mut settings = Settings { active_avatar_id: active, ..settings };
+        settings.twitch_channel = twitch::clean_channel(&settings.twitch_channel);
+        settings.twitch_cooldown = settings.twitch_cooldown.min(3600);
+        let twitch_changed = (core.settings.twitch_enabled, &core.settings.twitch_channel)
+            != (settings.twitch_enabled, &settings.twitch_channel);
+        let autostart_changed = core.settings.autostart != settings.autostart;
+        core.settings = settings;
         core.settings.save(&path)?;
+        drop(core);
+        if twitch_changed {
+            apply_twitch(&app);
+        }
+        if autostart_changed {
+            apply_autostart(&app);
+        }
     }
     register_hotkeys(&app);
     Ok(init_payload(&shared.lock()))
+}
+
+fn apply_autostart(app: &AppHandle) {
+    let want = app.state::<Arc<Shared>>().lock().settings.autostart;
+    let al = app.autolaunch();
+    let _ = if want { al.enable() } else { al.disable() };
+}
+
+/// (Re)starts or stops the Twitch chat reader to match the settings.
+fn apply_twitch(app: &AppHandle) {
+    let shared = app.state::<Arc<Shared>>().inner().clone();
+    let (enabled, channel) = {
+        let core = shared.lock();
+        (core.settings.twitch_enabled, core.settings.twitch_channel.clone())
+    };
+    if !enabled || !twitch::valid_channel(&channel) {
+        twitch::stop();
+        let status = if enabled { "error" } else { "off" };
+        let ev = json!({ "event": "twitch", "status": status, "detail": if enabled { "Enter a valid channel name" } else { "" } });
+        shared.lock().twitch_status = ev.clone();
+        shared.hub.publish(vec![ev]);
+        return;
+    }
+    let sh_status = shared.clone();
+    let sh_msg = shared.clone();
+    let last_switch: Mutex<Option<std::time::Instant>> = Mutex::new(None);
+    twitch::start(
+        channel,
+        move |status, detail| {
+            let ev = json!({ "event": "twitch", "status": status, "detail": detail });
+            sh_status.lock().twitch_status = ev.clone();
+            sh_status.hub.publish(vec![ev]);
+        },
+        move |msg| {
+            let Some(word) = msg.text.split_whitespace().next() else { return };
+            if !word.starts_with('!') {
+                return;
+            }
+            let (who, cooldown) = {
+                let core = sh_msg.lock();
+                (core.settings.twitch_who.clone(), core.settings.twitch_cooldown)
+            };
+            if !twitch::allowed(&msg.badges, &who) {
+                return;
+            }
+            let mut last = last_switch.lock().unwrap_or_else(|p| p.into_inner());
+            let cooled = last.map_or(true, |t| t.elapsed().as_secs() >= cooldown as u64);
+            // The broadcaster skips the cooldown.
+            if !cooled && !msg.badges.iter().any(|b| b == "broadcaster") {
+                return;
+            }
+            let switched = sh_msg.with_engine(|e| match e.state_for_chat(word).and_then(|id| e.set_state(&id)) {
+                Some(ev) => (true, ev),
+                None => (false, vec![]),
+            });
+            if switched {
+                *last = Some(std::time::Instant::now());
+                sh_msg.hub.publish(vec![json!({ "event": "chat", "user": msg.user, "command": word.to_lowercase() })]);
+            }
+        },
+    );
+}
+
+fn show_main(app: &AppHandle) {
+    if let Some(w) = app.get_webview_window("main") {
+        let _ = w.show();
+        let _ = w.unminimize();
+        let _ = w.set_focus();
+    }
+}
+
+fn build_tray(app: &tauri::App) -> tauri::Result<()> {
+    use tauri::menu::{Menu, MenuItem, PredefinedMenuItem};
+    use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
+    let show = MenuItem::with_id(app, "show", "Open EZ Tuber", true, None::<&str>)?;
+    let mute = MenuItem::with_id(app, "mute", "Mute / unmute", true, None::<&str>)?;
+    let overlay = MenuItem::with_id(app, "overlay", "Show / hide avatar window", true, None::<&str>)?;
+    let sep = PredefinedMenuItem::separator(app)?;
+    let quit = MenuItem::with_id(app, "quit", "Quit EZ Tuber", true, None::<&str>)?;
+    let menu = Menu::with_items(app, &[&show, &mute, &overlay, &sep, &quit])?;
+    let mut tray = TrayIconBuilder::with_id("main")
+        .tooltip("EZ Tuber")
+        .menu(&menu)
+        .show_menu_on_left_click(false)
+        .on_menu_event(|app, event| match event.id().as_ref() {
+            "show" => show_main(app),
+            "mute" => {
+                let sh = app.state::<Arc<Shared>>().inner().clone();
+                sh.with_engine(|e| {
+                    let on = !e.muted;
+                    ((), e.set_muted(on))
+                });
+            }
+            "overlay" => {
+                let app = app.clone();
+                tauri::async_runtime::spawn(async move {
+                    let _ = toggle_overlay_window(app).await;
+                });
+            }
+            "quit" => app.exit(0),
+            _ => {}
+        })
+        .on_tray_icon_event(|tray, event| {
+            if let TrayIconEvent::Click { button: MouseButton::Left, button_state: MouseButtonState::Up, .. } = event {
+                show_main(tray.app_handle());
+            }
+        });
+    if let Some(icon) = app.default_window_icon() {
+        tray = tray.icon(icon.clone());
+    }
+    tray.build(app)?;
+    Ok(())
 }
 
 #[tauri::command]
@@ -280,6 +408,55 @@ async fn import_avatar(app: AppHandle, avatar: Avatar, files: Vec<ImportFile>) -
     Ok(payload)
 }
 
+/// Saves the active avatar as a single shareable .ezavatar file (JSON + base64 images).
+#[tauri::command]
+async fn export_avatar(app: AppHandle) -> Result<Option<String>, String> {
+    let shared = app.state::<Arc<Shared>>().inner().clone();
+    let (avatar, dir) = {
+        let core = shared.lock();
+        let a = core.engine.avatar.clone().ok_or("no active avatar")?;
+        let dir = core.store.dir(&a.id).ok_or("bad avatar id")?;
+        (a, dir)
+    };
+    let mut files = serde_json::Map::new();
+    for s in &avatar.states {
+        for f in [&s.images.idle, &s.images.talk, &s.images.idle_blink, &s.images.talk_blink].into_iter().flatten() {
+            if !files.contains_key(f) {
+                let bytes = std::fs::read(dir.join(f)).map_err(|e| format!("{f}: {e}"))?;
+                files.insert(f.clone(), json!(ws::base64(&bytes)));
+            }
+        }
+    }
+    let mut shareable = avatar.clone();
+    for s in shareable.states.iter_mut() {
+        s.hotkey.clear(); // hotkeys are personal; don't hand them to someone else
+    }
+    let pack = json!({ "format": "eztuber-avatar-pack", "version": 1, "avatar": shareable, "files": files });
+    let safe: String = avatar.name.chars().map(|c| if c.is_alphanumeric() || c == ' ' || c == '-' || c == '_' { c } else { '-' }).collect();
+    let Some(target) = app
+        .dialog()
+        .file()
+        .set_title("Export avatar")
+        .set_file_name(format!("{}.ezavatar", safe.trim()))
+        .add_filter("EZ Tuber avatar", &["ezavatar"])
+        .blocking_save_file()
+    else {
+        return Ok(None);
+    };
+    let path = target.into_path().map_err(|e| e.to_string())?;
+    std::fs::write(&path, pack.to_string()).map_err(|e| e.to_string())?;
+    Ok(Some(path.to_string_lossy().into_owned()))
+}
+
+/// Opens a link from the app (only EZ Tuber's own GitHub pages).
+#[tauri::command]
+fn open_link(app: AppHandle, url: String) -> Result<(), String> {
+    if !url.starts_with("https://github.com/TheMishez/eztuber") && !url.starts_with("https://github.com/TheMishez/EZtuber") {
+        return Err("blocked link".into());
+    }
+    app.opener().open_url(url, None::<&str>).map_err(|e| e.to_string())
+}
+
 #[tauri::command]
 fn set_mic_talking(shared: Sh<'_>, on: bool) {
     shared.with_engine(|e| ((), e.set_mic_talking(on)));
@@ -337,6 +514,9 @@ fn open_avatar_folder(app: AppHandle, shared: Sh<'_>) -> Result<(), String> {
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
+        // Must be first: a second launch just brings the running one to the front.
+        .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| show_main(app)))
+        .plugin(tauri_plugin_autostart::init(tauri_plugin_autostart::MacosLauncher::LaunchAgent, None))
         .plugin(tauri_plugin_global_shortcut::Builder::new().build())
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init())
@@ -362,7 +542,7 @@ pub fn run() {
             engine.set_avatar(avatar);
             let preferred_port = settings.port;
             let shared = Arc::new(Shared {
-                core: Mutex::new(Core { engine, settings, settings_path, store, port: 0, hotkey_errors: vec![] }),
+                core: Mutex::new(Core { engine, settings, settings_path, store, port: 0, hotkey_errors: vec![], twitch_status: json!({ "status": "off", "detail": "" }) }),
                 hub: Hub::default(),
             });
 
@@ -374,9 +554,44 @@ pub fn run() {
             shared.lock().port = port;
 
             spawn_gamepad_thread(shared.clone());
-            app.manage(shared);
+
+            // Timed states ("return after N s") and the AFK state.
+            let ticker = shared.clone();
+            std::thread::Builder::new().name("ez-tick".into()).spawn(move || loop {
+                std::thread::sleep(std::time::Duration::from_millis(100));
+                ticker.with_engine(|e| ((), e.tick(std::time::Instant::now())));
+            })?;
+
+            let start_hidden = shared.lock().settings.start_minimized;
+            app.manage(shared.clone());
             register_hotkeys(app.handle());
+            if let Err(e) = build_tray(app) {
+                eprintln!("tray unavailable: {e}");
+            }
+            // Keep the stored setting in sync with what Windows actually has.
+            if let Ok(on) = app.autolaunch().is_enabled() {
+                shared.lock().settings.autostart = on;
+            }
+            apply_twitch(app.handle());
+            if !start_hidden {
+                show_main(app.handle());
+            }
             Ok(())
+        })
+        .on_window_event(|window, event| {
+            if window.label() != "main" {
+                return;
+            }
+            if let tauri::WindowEvent::CloseRequested { api, .. } = event {
+                let app = window.app_handle();
+                let to_tray = app.try_state::<Arc<Shared>>().map(|s| s.lock().settings.close_to_tray).unwrap_or(false);
+                if to_tray {
+                    api.prevent_close();
+                    let _ = window.hide();
+                } else {
+                    app.exit(0);
+                }
+            }
         })
         .invoke_handler(tauri::generate_handler![
             get_init,
@@ -394,6 +609,8 @@ pub fn run() {
             set_muted,
             toggle_overlay_window,
             open_avatar_folder,
+            export_avatar,
+            open_link,
         ])
         .run(tauri::generate_context!())
         .expect("error while running EZ Tuber");

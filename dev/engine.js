@@ -3,7 +3,7 @@
 'use strict';
 const { EventEmitter } = require('events');
 
-const ANIMATIONS = ['bounce', 'shake', 'none'];
+const ANIMATIONS = ['bounce', 'shake', 'wobble', 'pulse', 'squash', 'none'];
 
 class Engine extends EventEmitter {
   constructor() {
@@ -31,7 +31,7 @@ class Engine extends EventEmitter {
         id: s.id,
         name: s.name,
         animation: ANIMATIONS.includes(s.animation) ? s.animation : 'bounce',
-        effects: { float: !!(s.effects && s.effects.float), dimQuiet: !!(s.effects && s.effects.dimQuiet) },
+        effects: { float: !!(s.effects && s.effects.float), dimQuiet: !!(s.effects && s.effects.dimQuiet), flip: !!(s.effects && s.effects.flip) },
         images: {
           idle: url(s.images.idle),
           talk: url(s.images.talk),

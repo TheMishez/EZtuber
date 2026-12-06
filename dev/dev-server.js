@@ -17,7 +17,8 @@ const UI_DIR = path.join(ROOT, 'src', 'ui');
 const store = new AvatarStore(path.join(DATA, 'avatars'));
 const settingsPath = path.join(DATA, 'settings.json');
 let settings = {
-  port: PORT, micDeviceId: '', threshold: 30, holdMs: 250, noiseSuppression: false, lowCut: false, activeAvatarId: null,
+  port: PORT, micDeviceId: '', threshold: 30, holdMs: 250, noiseSuppression: false, lowCut: false, closeToTray: true, autostart: false, startMinimized: false,
+  twitchEnabled: false, twitchChannel: '', twitchWho: 'everyone', twitchCooldown: 10, activeAvatarId: null,
   muteHotkey: 'CommandOrControl+Alt+M', pttHotkey: '', pttOnly: false, overlayBg: 'transparent',
 };
 try { settings = { ...settings, ...JSON.parse(fs.readFileSync(settingsPath, 'utf8')) }; } catch { /* first run */ }
@@ -36,6 +37,7 @@ function activate(id) {
 activate(store.list().some((a) => a.id === settings.activeAvatarId) ? settings.activeAvatarId : store.list()[0].id);
 
 let srv;
+const importQueue = (process.env.EZ_DEV_IMPORT || '').split(',').filter(Boolean);
 const init = () => ({
   version: 'dev',
   settings,
@@ -47,6 +49,7 @@ const init = () => ({
   wsUrl: `ws://127.0.0.1:${srv.port}/ws`,
   hotkeyErrors: [],
   premades: premadeIndex,
+  twitch: { status: settings.twitchEnabled ? 'error' : 'off', detail: settings.twitchEnabled ? 'Twitch is not available in browser dev mode' : '' },
 });
 
 const commands = {
@@ -72,10 +75,13 @@ const commands = {
   },
   import_image: () => null, // no native file dialog in browser dev mode
   start_mouse_listener: () => false,
-  // Dev mode "file picker": returns the file named by EZ_DEV_IMPORT.
-  pick_text_file: () => (process.env.EZ_DEV_IMPORT
-    ? { name: path.basename(process.env.EZ_DEV_IMPORT), text: fs.readFileSync(process.env.EZ_DEV_IMPORT, 'utf8') }
-    : null),
+  export_avatar: () => null,
+  open_link: () => null,
+  // Dev mode "file picker": returns the next file from EZ_DEV_IMPORT (comma-separated queue).
+  pick_text_file: () => {
+    const f = importQueue.shift();
+    return f ? { name: path.basename(f), text: fs.readFileSync(f, 'utf8') } : null;
+  },
   import_avatar: ({ avatar, files }) => { activate(store.createWithFiles(avatar, files).id); return init(); },
   set_mic_talking: ({ on }) => engine.setMicTalking(on),
   set_state: ({ id }) => engine.setState(id),

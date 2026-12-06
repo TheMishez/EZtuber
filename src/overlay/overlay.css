@@ -41,6 +41,25 @@ html, body {
 #avatar.dim { filter: brightness(.55); }
 #mover.hop { animation: hop 220ms cubic-bezier(.3, .7, .4, 1); }
 #mover.shake { animation: shake 160ms linear infinite; }
+#mover.wobble { animation: wobble 520ms ease-in-out infinite; }
+#mover.pulse { animation: pulse 260ms ease-in-out infinite alternate; }
+#mover.squash { animation: squash 300ms cubic-bezier(.3, .7, .4, 1); }
+#avatar.flip { transform: scaleX(-1); }
+@keyframes wobble {
+  0%, 100% { transform: rotate(0); }
+  25% { transform: rotate(-3.5deg); }
+  75% { transform: rotate(3.5deg); }
+}
+@keyframes pulse {
+  from { transform: scale(1); }
+  to { transform: scale(1.045); }
+}
+@keyframes squash {
+  0% { transform: scale(1, 1); }
+  25% { transform: scale(1.08, .9); }
+  55% { transform: translateY(-6%) scale(.95, 1.07); }
+  100% { transform: translateY(0) scale(1, 1); }
+}
 @keyframes hop {
   0% { transform: translateY(0) scale(1, 1); }
   35% { transform: translateY(-7%) scale(.98, 1.03); }
@@ -82,5 +101,5 @@ html, body {
 body.window { cursor: grab; }
 body.window:hover #hint { opacity: 1; }
 @media (prefers-reduced-motion: reduce) {
-  #mover.hop, #mover.shake, #floater.float { animation: none; }
+  #mover.hop, #mover.shake, #mover.wobble, #mover.pulse, #mover.squash, #floater.float { animation: none; }
 }

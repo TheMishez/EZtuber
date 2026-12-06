@@ -14,7 +14,12 @@ expressions with hotkeys, and drops into OBS as a browser source.
 - **Blinking**: optional blink images for idle and talking, at random natural intervals
 - **Effects per state**: hop or shake while talking, gentle idle float, darken when quiet
 - **Unlimited states (expressions)**, each triggered by a global hotkey, a **MIDI** note/knob, a **gamepad** button or a **mouse** button (Middle / Mouse4 / Mouse5), all with Learn buttons
-- **GIF / APNG / WebP animation**
+- **GIF / APNG / WebP animation**, plus talk animations (hop, squash, shake, wobble, pulse) and a mirror option
+- **Twitch chat commands**: viewers type `!tilted` (or whatever you set) to change your expression, with who-can-use-it levels and a cooldown. Read-only and needs no login
+- **Timed expressions and AFK**: a state can snap back after N seconds, and after a stretch of silence the avatar can switch to a sleepy state, waking up when you talk
+- **Share avatars**: Export and Import a whole avatar as one `.ezavatar` file
+- **Tray app**: close to tray, start with Windows, start hidden; a second launch just opens the running one
+- **Update notice** when a new release is out
 - **Mute and push-to-talk** hotkeys (push-to-talk works on key release too)
 - **OBS browser source** with a transparent background (`http://127.0.0.1:7856/overlay/`), or a desktop avatar window (transparent, green, magenta or any colour) for window capture
 - **WebSocket API** for Stream Deck, Touch Portal, chat bots and scripts. See [docs/WEBSOCKET_API.md](docs/WEBSOCKET_API.md)

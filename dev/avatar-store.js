@@ -24,12 +24,14 @@ function normalize(raw, id) {
     states: states.map((s) => ({
       id: validId(s.id) ? s.id : newId('s'),
       name: String(s.name || 'State').slice(0, 60),
-      animation: ['bounce', 'shake', 'none'].includes(s.animation) ? s.animation : 'bounce',
+      animation: ['bounce', 'shake', 'wobble', 'pulse', 'squash', 'none'].includes(s.animation) ? s.animation : 'bounce',
       hotkey: typeof s.hotkey === 'string' ? s.hotkey.slice(0, 64) : '',
       midi: typeof s.midi === 'string' ? s.midi.slice(0, 16) : '',
       gamepad: typeof s.gamepad === 'string' ? s.gamepad.slice(0, 32) : '',
       mouse: ['Middle', 'Mouse4', 'Mouse5'].includes(s.mouse) ? s.mouse : '',
-      effects: { float: !!(s.effects && s.effects.float), dimQuiet: !!(s.effects && s.effects.dimQuiet) },
+      chatCommand: typeof s.chatCommand === 'string' ? s.chatCommand.replace(/\s+/g, '').toLowerCase().slice(0, 32) : '',
+      returnAfter: Math.min(3600, Math.max(0, Math.round(+s.returnAfter || 0))),
+      effects: { float: !!(s.effects && s.effects.float), dimQuiet: !!(s.effects && s.effects.dimQuiet), flip: !!(s.effects && s.effects.flip) },
       images: Object.fromEntries(SLOTS.map((k) => {
         const f = s.images && s.images[k];
         // Only bare file names inside the avatar folder.
@@ -39,6 +41,8 @@ function normalize(raw, id) {
   };
   if (!out.states.length) out.states.push(blankState('Default'));
   if (!out.states.some((s) => s.id === out.defaultState)) out.defaultState = out.states[0].id;
+  out.afkState = out.states.some((s) => s.id === raw.afkState) ? raw.afkState : null;
+  out.afkSeconds = Math.min(3600, Math.max(5, Math.round(+raw.afkSeconds || 60)));
   return out;
 }
 

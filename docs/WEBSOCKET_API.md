@@ -15,6 +15,8 @@ Every message is one JSON object.
 | `talking` | `talking` | mouth opened or closed |
 | `muted` | `muted` | mic mute toggled |
 | `input` | `source` (`"gamepad"` or `"mouse"`), `key` | a gamepad or mouse button was pressed (mouse only while the mouse listener runs) |
+| `twitch` | `status` (`off`/`connecting`/`connected`/`reconnecting`/`error`), `detail` | Twitch chat reader status changed |
+| `chat` | `user`, `command` | a viewer's chat command switched the state |
 | `ok` | `cmd` | your command worked |
 | `error` | `cmd`, `error` | your command failed |
 

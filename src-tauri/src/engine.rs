@@ -4,6 +4,7 @@
 
 use crate::store::Avatar;
 use serde_json::{json, Value};
+use std::time::{Duration, Instant};
 
 #[derive(Default)]
 pub struct Engine {
@@ -13,6 +14,12 @@ pub struct Engine {
     /// Some(true/false) forces talking (push-to-talk); None follows the mic.
     pub talk_override: Option<bool>,
     pub muted: bool,
+    /// (when, state) to go back to after a timed state ("return after N seconds").
+    pub return_to: Option<(Instant, String)>,
+    /// The state we were in before going AFK; talking again switches back to it.
+    pub afk_from: Option<String>,
+    /// Last time talking started or stopped (for the AFK timer).
+    pub last_voice: Option<Instant>,
 }
 
 fn pct(s: &str) -> String {
@@ -42,7 +49,7 @@ impl Engine {
                 "id": s.id,
                 "name": s.name,
                 "animation": s.animation,
-                "effects": { "float": s.effects.float, "dimQuiet": s.effects.dim_quiet },
+                "effects": { "float": s.effects.float, "dimQuiet": s.effects.dim_quiet, "flip": s.effects.flip },
                 "images": {
                     "idle": url(&s.images.idle),
                     "talk": url(&s.images.talk),
@@ -82,13 +89,68 @@ impl Engine {
             .map(|s| s.id.clone())
     }
 
+    /// Switches state because someone asked (hotkey, click, chat, API). Starts the
+    /// state's "return after" timer and cancels AFK.
     pub fn set_state(&mut self, r: &str) -> Option<Vec<Value>> {
         let id = self.find_state(r)?;
-        if self.state_id.as_ref() == Some(&id) {
-            return Some(vec![]);
+        let prev = self.state_id.clone();
+        let secs = self
+            .avatar
+            .as_ref()
+            .and_then(|a| a.states.iter().find(|s| s.id == id))
+            .map(|s| s.return_after)
+            .unwrap_or(0);
+        self.afk_from = None;
+        self.return_to = match prev {
+            Some(p) if secs > 0 && p != id => Some((Instant::now() + Duration::from_secs(secs as u64), p)),
+            _ => None,
+        };
+        Some(self.switch_to(&id))
+    }
+
+    fn switch_to(&mut self, id: &str) -> Vec<Value> {
+        if self.state_id.as_deref() == Some(id) {
+            return vec![];
         }
-        self.state_id = Some(id.clone());
-        Some(vec![json!({ "event": "state", "stateId": id })])
+        self.state_id = Some(id.to_string());
+        vec![json!({ "event": "state", "stateId": id })]
+    }
+
+    /// The state whose Twitch chat command matches, e.g. "!tilted".
+    pub fn state_for_chat(&self, command: &str) -> Option<String> {
+        let c = command.trim().to_lowercase();
+        if c.len() < 2 {
+            return None;
+        }
+        self.avatar.as_ref()?.states.iter().find(|s| s.chat_command == c).map(|s| s.id.clone())
+    }
+
+    /// Called ~10x a second: handles "return after" timers and the AFK state.
+    pub fn tick(&mut self, now: Instant) -> Vec<Value> {
+        let mut ev = Vec::new();
+        if let Some((when, back)) = self.return_to.clone() {
+            if now >= when {
+                self.return_to = None;
+                if self.find_state(&back).is_some() {
+                    ev.extend(self.switch_to(&back));
+                }
+            }
+        }
+        let afk = self.avatar.as_ref().and_then(|a| a.afk_state.clone().map(|s| (s, a.afk_seconds)));
+        if let Some((afk_id, secs)) = afk {
+            let last = *self.last_voice.get_or_insert(now);
+            let quiet_for = now.saturating_duration_since(last);
+            if self.afk_from.is_none()
+                && !self.talking()
+                && quiet_for >= Duration::from_secs(secs as u64)
+                && self.state_id.as_deref() != Some(afk_id.as_str())
+            {
+                self.afk_from = self.state_id.clone();
+                self.return_to = None;
+                ev.extend(self.switch_to(&afk_id));
+            }
+        }
+        ev
     }
 
     /// The state bound to a gamepad or mouse button, if any.
@@ -126,11 +188,20 @@ impl Engine {
     fn talk_change(&mut self, f: impl FnOnce(&mut Self)) -> Vec<Value> {
         let before = self.talking();
         f(self);
-        if self.talking() != before {
-            vec![json!({ "event": "talking", "talking": self.talking() })]
-        } else {
-            vec![]
+        if self.talking() == before {
+            return vec![];
         }
+        self.last_voice = Some(Instant::now());
+        let mut ev = vec![json!({ "event": "talking", "talking": self.talking() })];
+        // Talking wakes the avatar up from AFK.
+        if self.talking() {
+            if let Some(prev) = self.afk_from.take() {
+                if self.find_state(&prev).is_some() {
+                    ev.extend(self.switch_to(&prev));
+                }
+            }
+        }
+        ev
     }
 
     pub fn set_mic_talking(&mut self, on: bool) -> Vec<Value> {
@@ -260,6 +331,32 @@ mod tests {
         assert_eq!(a.states[0].images.talk.as_deref(), Some("ok.png"));
         assert_eq!(a.states[0].animation, "bounce");
         assert!(a.default_state.is_some());
+    }
+
+    #[test]
+    fn return_after_and_afk() {
+        let mut e = engine();
+        if let Some(a) = e.avatar.as_mut() {
+            a.states[1].return_after = 3;
+            a.states[1].chat_command = "!tilted".into();
+            a.afk_state = Some("s_b".into());
+            a.afk_seconds = 60;
+        }
+        assert_eq!(e.state_for_chat("!TILTED").as_deref(), Some("s_b"));
+        e.set_state("s_b");
+        let later = Instant::now() + Duration::from_secs(4);
+        e.last_voice = Some(later); // not AFK yet
+        let ev = e.tick(later);
+        assert_eq!(e.state_id.as_deref(), Some("s_a"), "timed state returned: {ev:?}");
+
+        // 61 s of silence -> AFK state; talking -> back.
+        let t0 = Instant::now();
+        e.last_voice = Some(t0);
+        e.tick(t0 + Duration::from_secs(61));
+        assert_eq!(e.state_id.as_deref(), Some("s_b"));
+        assert_eq!(e.afk_from.as_deref(), Some("s_a"));
+        e.set_mic_talking(true);
+        assert_eq!(e.state_id.as_deref(), Some("s_a"), "talking wakes from AFK");
     }
 
     #[test]

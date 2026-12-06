@@ -7,7 +7,7 @@ use std::path::{Path, PathBuf};
 
 pub const FORMAT: &str = "eztuber-avatar";
 pub const IMAGE_EXT: &[&str] = &["png", "apng", "gif", "webp", "jpg", "jpeg", "svg"];
-pub const ANIMATIONS: &[&str] = &["bounce", "shake", "none"];
+pub const ANIMATIONS: &[&str] = &["bounce", "shake", "wobble", "pulse", "squash", "none"];
 
 // Premade avatars from assets/premades, embedded at build time (see build.rs).
 include!(concat!(env!("OUT_DIR"), "/premades.rs"));
@@ -32,6 +32,8 @@ pub struct Effects {
     pub float: bool,
     /// Darken the avatar while you're quiet.
     pub dim_quiet: bool,
+    /// Mirror the avatar horizontally.
+    pub flip: bool,
 }
 
 #[derive(Serialize, Deserialize, Clone, Default, Debug)]
@@ -47,6 +49,10 @@ pub struct AvatarState {
     pub gamepad: String,
     /// Mouse button: "Middle", "Mouse4" or "Mouse5".
     pub mouse: String,
+    /// Twitch chat command that switches to this state, e.g. "!tilted".
+    pub chat_command: String,
+    /// Go back to the previous state after this many seconds (0 = stay).
+    pub return_after: u32,
     pub effects: Effects,
     pub images: Images,
 }
@@ -60,6 +66,9 @@ pub struct Avatar {
     pub name: String,
     pub rev: u64,
     pub default_state: Option<String>,
+    /// State to switch to after `afk_seconds` of silence (None = off).
+    pub afk_state: Option<String>,
+    pub afk_seconds: u32,
     pub states: Vec<AvatarState>,
 }
 
@@ -124,6 +133,8 @@ pub fn normalize(mut a: Avatar, id: &str) -> Avatar {
         if !["", "Middle", "Mouse4", "Mouse5"].contains(&s.mouse.as_str()) {
             s.mouse.clear();
         }
+        s.chat_command = normalize_command(&s.chat_command);
+        s.return_after = s.return_after.min(3600);
         if !ANIMATIONS.contains(&s.animation.as_str()) {
             s.animation = "bounce".into();
         }
@@ -141,7 +152,23 @@ pub fn normalize(mut a: Avatar, id: &str) -> Avatar {
     if !a.states.iter().any(|s| Some(&s.id) == a.default_state.as_ref()) {
         a.default_state = Some(a.states[0].id.clone());
     }
+    if !a.states.iter().any(|s| Some(&s.id) == a.afk_state.as_ref()) {
+        a.afk_state = None;
+    }
+    a.afk_seconds = if a.afk_seconds == 0 { 60 } else { a.afk_seconds.clamp(5, 3600) };
     a
+}
+
+/// "Tilted " -> "!tilted". Empty stays empty.
+pub fn normalize_command(c: &str) -> String {
+    let c: String = c.chars().filter(|ch| !ch.is_whitespace()).take(32).collect::<String>().to_lowercase();
+    if c.is_empty() || c == "!" {
+        String::new()
+    } else if c.starts_with('!') {
+        c
+    } else {
+        format!("!{c}")
+    }
 }
 
 pub struct Store {

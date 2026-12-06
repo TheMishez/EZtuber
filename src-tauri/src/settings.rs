@@ -24,6 +24,19 @@ pub struct Settings {
     pub ptt_only: bool,
     /// "transparent" or any hex colour like "#00ff00" for the avatar window.
     pub overlay_bg: String,
+    /// Closing the window hides EZ Tuber to the tray instead of quitting.
+    pub close_to_tray: bool,
+    /// Launch with Windows (managed through the autostart plugin).
+    pub autostart: bool,
+    /// Start hidden in the tray.
+    pub start_minimized: bool,
+    /// Twitch chat commands.
+    pub twitch_enabled: bool,
+    pub twitch_channel: String,
+    /// Who may use chat commands: "everyone", "subs", "vips", "mods" or "broadcaster".
+    pub twitch_who: String,
+    /// Seconds between chat-triggered switches.
+    pub twitch_cooldown: u32,
 }
 
 impl Default for Settings {
@@ -40,6 +53,13 @@ impl Default for Settings {
             ptt_hotkey: String::new(),
             ptt_only: false,
             overlay_bg: "transparent".into(),
+            close_to_tray: true,
+            autostart: false,
+            start_minimized: false,
+            twitch_enabled: false,
+            twitch_channel: String::new(),
+            twitch_who: "everyone".into(),
+            twitch_cooldown: 10,
         }
     }
 }

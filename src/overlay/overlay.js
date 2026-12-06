@@ -51,20 +51,25 @@
     empty.hidden = true;
     img.hidden = false;
     if (img.getAttribute('src') !== url) img.src = url;
-    mover.classList.toggle('shake', talking && s.animation === 'shake');
+    for (const loop of ['shake', 'wobble', 'pulse']) mover.classList.toggle(loop, talking && s.animation === loop);
     const fx = s.effects || {};
     floater.classList.toggle('float', !!fx.float);
     img.classList.toggle('dim', !!fx.dimQuiet && !talking);
+    img.classList.toggle('flip', !!fx.flip);
   }
 
+  // One-shot animations when you start talking: hop (bounce) or squash-and-stretch.
   function hop() {
     const s = current();
-    if (!s || s.animation !== 'bounce') return;
-    mover.classList.remove('hop');
+    const cls = s && { bounce: 'hop', squash: 'squash' }[s.animation];
+    if (!cls) return;
+    mover.classList.remove('hop', 'squash');
     void mover.offsetWidth; // restart the animation
-    mover.classList.add('hop');
+    mover.classList.add(cls);
   }
-  mover.addEventListener('animationend', () => mover.classList.remove('hop'));
+  mover.addEventListener('animationend', (e) => {
+    if (e.animationName === 'hop' || e.animationName === 'squash') mover.classList.remove('hop', 'squash');
+  });
 
   // Natural-looking blinks at random intervals, only if the state has blink art.
   function scheduleBlink() {

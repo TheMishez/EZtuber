@@ -18,6 +18,8 @@ pub struct Core {
     pub store: Store,
     pub port: u16,
     pub hotkey_errors: Vec<String>,
+    /// Last Twitch reader status event, so the UI can show it on load.
+    pub twitch_status: Value,
 }
 
 type EmitFn = Box<dyn Fn(&Value) + Send + Sync>;
