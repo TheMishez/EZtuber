@@ -1,0 +1,46 @@
+{
+  "format": "eztuber-avatar",
+  "version": 1,
+  "name": "Croak",
+  "defaultState": "s_chill",
+  "states": [
+    {
+      "id": "s_chill",
+      "name": "Chill",
+      "animation": "bounce",
+      "hotkey": "",
+      "midi": "",
+      "gamepad": "",
+      "mouse": "",
+      "effects": {
+        "float": false,
+        "dimQuiet": false
+      },
+      "images": {
+        "idle": "chill-idle.svg",
+        "talk": "chill-talk.svg",
+        "idleBlink": "chill-idle-blink.svg",
+        "talkBlink": "chill-talk-blink.svg"
+      }
+    },
+    {
+      "id": "s_hyped",
+      "name": "Hyped",
+      "animation": "bounce",
+      "hotkey": "",
+      "midi": "",
+      "gamepad": "",
+      "mouse": "",
+      "effects": {
+        "float": false,
+        "dimQuiet": false
+      },
+      "images": {
+        "idle": "hyped-idle.svg",
+        "talk": "hyped-talk.svg",
+        "idleBlink": "hyped-idle-blink.svg",
+        "talkBlink": "hyped-talk-blink.svg"
+      }
+    }
+  ]
+}

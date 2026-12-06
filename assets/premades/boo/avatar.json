@@ -1,0 +1,46 @@
+{
+  "format": "eztuber-avatar",
+  "version": 1,
+  "name": "Boo",
+  "defaultState": "s_friendly",
+  "states": [
+    {
+      "id": "s_friendly",
+      "name": "Friendly",
+      "animation": "bounce",
+      "hotkey": "",
+      "midi": "",
+      "gamepad": "",
+      "mouse": "",
+      "effects": {
+        "float": true,
+        "dimQuiet": false
+      },
+      "images": {
+        "idle": "friendly-idle.svg",
+        "talk": "friendly-talk.svg",
+        "idleBlink": "friendly-idle-blink.svg",
+        "talkBlink": "friendly-talk-blink.svg"
+      }
+    },
+    {
+      "id": "s_spooky",
+      "name": "Spooky",
+      "animation": "shake",
+      "hotkey": "",
+      "midi": "",
+      "gamepad": "",
+      "mouse": "",
+      "effects": {
+        "float": true,
+        "dimQuiet": false
+      },
+      "images": {
+        "idle": "spooky-idle.svg",
+        "talk": "spooky-talk.svg",
+        "idleBlink": "spooky-idle-blink.svg",
+        "talkBlink": "spooky-talk-blink.svg"
+      }
+    }
+  ]
+}

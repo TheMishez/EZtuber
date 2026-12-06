@@ -95,7 +95,7 @@ class AvatarStore {
         fs.copyFileSync(path.join(templateDir, f), path.join(dir, f));
       }
       base = JSON.parse(fs.readFileSync(path.join(templateDir, 'avatar.json'), 'utf8'));
-      base.name = name || base.name;
+      base.name = (name && name.trim()) || base.name;
     }
     return this.save({ ...base, id, rev: 0 });
   }

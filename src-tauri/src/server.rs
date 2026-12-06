@@ -164,6 +164,16 @@ fn handle(stream: TcpStream, shared: Arc<Shared>) -> io::Result<()> {
             let body = shared.lock().engine.snapshot().to_string();
             respond(&mut stream, "200 OK", "application/json; charset=utf-8", body.as_bytes(), "Access-Control-Allow-Origin: *\r\n")
         }
+        _ if path.starts_with("/premade/") => {
+            // Gallery thumbnails, straight from the embedded premade files.
+            let mut it = path["/premade/".len()..].splitn(2, '/');
+            let slug = percent_decode(it.next().unwrap_or(""));
+            let file = percent_decode(it.next().unwrap_or(""));
+            match crate::store::premade_files(&slug).and_then(|fs| fs.iter().find(|(n, _)| *n == file)) {
+                Some((_, bytes)) => respond(&mut stream, "200 OK", mime(&file), bytes, ""),
+                None => respond(&mut stream, "404 Not Found", "text/plain", b"not found", ""),
+            }
+        }
         _ if path.starts_with("/avatar/") => {
             let mut it = path["/avatar/".len()..].splitn(2, '/');
             let id = percent_decode(it.next().unwrap_or(""));

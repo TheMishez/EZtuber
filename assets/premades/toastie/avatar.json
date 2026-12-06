@@ -1,0 +1,46 @@
+{
+  "format": "eztuber-avatar",
+  "version": 1,
+  "name": "Toastie",
+  "defaultState": "s_golden",
+  "states": [
+    {
+      "id": "s_golden",
+      "name": "Golden",
+      "animation": "bounce",
+      "hotkey": "",
+      "midi": "",
+      "gamepad": "",
+      "mouse": "",
+      "effects": {
+        "float": false,
+        "dimQuiet": false
+      },
+      "images": {
+        "idle": "golden-idle.svg",
+        "talk": "golden-talk.svg",
+        "idleBlink": "golden-idle-blink.svg",
+        "talkBlink": "golden-talk-blink.svg"
+      }
+    },
+    {
+      "id": "s_burnt",
+      "name": "Burnt",
+      "animation": "shake",
+      "hotkey": "",
+      "midi": "",
+      "gamepad": "",
+      "mouse": "",
+      "effects": {
+        "float": false,
+        "dimQuiet": false
+      },
+      "images": {
+        "idle": "burnt-idle.svg",
+        "talk": "burnt-talk.svg",
+        "idleBlink": "burnt-idle-blink.svg",
+        "talkBlink": "burnt-talk-blink.svg"
+      }
+    }
+  ]
+}

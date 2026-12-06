@@ -34,6 +34,7 @@
   function applyInit(init) {
     port = init.port;
     settings = init.settings;
+    premades = init.premades || [];
     if (avatar && init.avatar.id === avatar.id && edits !== savedEdits) {
       avatar.rev = init.avatar.rev; // unsaved local edits win; a save is already queued
     } else {
@@ -306,13 +307,37 @@
     if (edits !== savedEdits) await saveAvatarNow();
     edits = savedEdits = 0;
   }
-  $('newAvatar').onclick = async () => {
-    try {
-      await flushAvatar();
-      applyInit(await invoke('create_avatar', { name: 'New avatar', starter: false }));
-      toast('New avatar created. Rename it and add images in the editor.');
-    } catch (e) { toast(String(e), true); }
-  };
+  // New avatar: premade gallery + blank.
+  let premades = [];
+  function openNewDialog() {
+    const grid = $('premadeGrid');
+    grid.innerHTML = '';
+    const tile = (title, blurb, thumb, onPick) => {
+      const b = document.createElement('button');
+      b.className = 'premade';
+      if (thumb) { const img = document.createElement('img'); img.src = thumb; img.alt = ''; b.appendChild(img); }
+      else { const d = document.createElement('div'); d.className = 'blank'; d.textContent = '+'; b.appendChild(d); }
+      const t = document.createElement('b'); t.textContent = title;
+      const p = document.createElement('span'); p.textContent = blurb;
+      b.append(t, p);
+      b.onclick = async () => {
+        $('newDialog').hidden = true;
+        try { await flushAvatar(); applyInit(await onPick()); } catch (e) { toast(String(e), true); }
+      };
+      grid.appendChild(b);
+    };
+    for (const p of premades) {
+      tile(p.name, p.blurb, `http://127.0.0.1:${port}/premade/${encodeURIComponent(p.slug)}/${encodeURIComponent(p.thumb)}`,
+        () => invoke('create_avatar', { name: '', premade: p.slug }).then((r) => { toast(`Added ${p.name}. Every state is ready to go.`); return r; }));
+    }
+    tile('Blank', 'Your own art: add images to each state in the editor.', null,
+      () => invoke('create_avatar', { name: 'New avatar', premade: null }).then((r) => { toast('Blank avatar created. Add your images in the editor.'); return r; }));
+    $('newDialog').hidden = false;
+  }
+  $('newAvatar').onclick = openNewDialog;
+  $('newClose').onclick = () => { $('newDialog').hidden = true; };
+  $('newDialog').onclick = (e) => { if (e.target.id === 'newDialog') $('newDialog').hidden = true; };
+  document.addEventListener('keydown', (e) => { if (e.key === 'Escape') $('newDialog').hidden = true; });
   $('deleteAvatar').onclick = async (e) => {
     const btn = e.currentTarget;
     if (!btn.dataset.armed) {

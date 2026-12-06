@@ -23,7 +23,9 @@ let settings = {
 try { settings = { ...settings, ...JSON.parse(fs.readFileSync(settingsPath, 'utf8')) }; } catch { /* first run */ }
 const saveSettings = () => fs.writeFileSync(settingsPath, JSON.stringify(settings, null, 2));
 
-if (!store.list().length) store.create('EZ Blob', path.join(ROOT, 'assets', 'default-avatar'));
+const PREMADES = path.join(ROOT, 'assets', 'premades');
+const premadeIndex = JSON.parse(fs.readFileSync(path.join(PREMADES, 'index.json'), 'utf8'));
+if (!store.list().length) store.create('', path.join(PREMADES, 'ez-blob'));
 const engine = new Engine();
 function activate(id) {
   const a = store.load(id);
@@ -44,13 +46,18 @@ const init = () => ({
   overlayUrl: `http://127.0.0.1:${srv.port}/overlay/`,
   wsUrl: `ws://127.0.0.1:${srv.port}/ws`,
   hotkeyErrors: [],
+  premades: premadeIndex,
 });
 
 const commands = {
   get_init: () => init(),
   save_settings: ({ settings: s }) => { settings = { ...s, activeAvatarId: settings.activeAvatarId }; saveSettings(); return init(); },
   select_avatar: ({ id }) => { activate(id); return init(); },
-  create_avatar: ({ name, starter }) => { activate(store.create(name, starter ? path.join(ROOT, 'assets', 'default-avatar') : null).id); return init(); },
+  create_avatar: ({ name, premade }) => {
+    if (premade && !premadeIndex.some((p) => p.slug === premade)) throw new Error('unknown premade ' + premade);
+    activate(store.create(name, premade ? path.join(PREMADES, premade) : null).id);
+    return init();
+  },
   delete_avatar: ({ id }) => {
     const list = store.list();
     if (list.length <= 1) throw new Error('You need at least one avatar.');
@@ -110,6 +117,14 @@ function extraRoute(req, res, url) {
         res.end(JSON.stringify({ error: e.message }));
       }
     });
+    return true;
+  }
+  if (url.pathname.startsWith('/premade/')) {
+    const [, , slug, file] = url.pathname.split('/');
+    const f = path.join(PREMADES, path.basename(slug || ''), path.basename(file || ''));
+    if (!premadeIndex.some((p) => p.slug === slug) || !fs.existsSync(f)) { res.writeHead(404); res.end(); return true; }
+    res.writeHead(200, { 'Content-Type': f.endsWith('.svg') ? 'image/svg+xml' : 'application/json' });
+    res.end(fs.readFileSync(f));
     return true;
   }
   if (url.pathname === '/ui' || url.pathname.startsWith('/ui/')) {

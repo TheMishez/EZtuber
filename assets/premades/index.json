@@ -1,0 +1,38 @@
+[
+  {
+    "slug": "ez-blob",
+    "name": "EZ Blob",
+    "blurb": "The original. Squishy and always hyped.",
+    "thumb": "happy-idle.svg"
+  },
+  {
+    "slug": "croak",
+    "name": "Croak",
+    "blurb": "A chill frog who gets star-struck on clutches.",
+    "thumb": "chill-idle.svg"
+  },
+  {
+    "slug": "mochi",
+    "name": "Mochi",
+    "blurb": "Hoodie cat. Sleepy until someone whiffs.",
+    "thumb": "chill-idle.svg"
+  },
+  {
+    "slug": "b0t",
+    "name": "B-0T",
+    "blurb": "Robot streamer with an equalizer mouth.",
+    "thumb": "online-idle.svg"
+  },
+  {
+    "slug": "boo",
+    "name": "Boo",
+    "blurb": "A friendly ghost that floats. Mostly friendly.",
+    "thumb": "friendly-idle.svg"
+  },
+  {
+    "slug": "toastie",
+    "name": "Toastie",
+    "blurb": "Golden-brown and positive. Burns under pressure.",
+    "thumb": "golden-idle.svg"
+  }
+]

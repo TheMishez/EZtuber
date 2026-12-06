@@ -1,0 +1,46 @@
+{
+  "format": "eztuber-avatar",
+  "version": 1,
+  "name": "B-0T",
+  "defaultState": "s_online",
+  "states": [
+    {
+      "id": "s_online",
+      "name": "Online",
+      "animation": "bounce",
+      "hotkey": "",
+      "midi": "",
+      "gamepad": "",
+      "mouse": "",
+      "effects": {
+        "float": false,
+        "dimQuiet": false
+      },
+      "images": {
+        "idle": "online-idle.svg",
+        "talk": "online-talk.svg",
+        "idleBlink": "online-idle-blink.svg",
+        "talkBlink": "online-talk-blink.svg"
+      }
+    },
+    {
+      "id": "s_error",
+      "name": "Error",
+      "animation": "shake",
+      "hotkey": "",
+      "midi": "",
+      "gamepad": "",
+      "mouse": "",
+      "effects": {
+        "float": false,
+        "dimQuiet": false
+      },
+      "images": {
+        "idle": "error-idle.svg",
+        "talk": "error-talk.svg",
+        "idleBlink": "error-idle-blink.svg",
+        "talkBlink": "error-talk-blink.svg"
+      }
+    }
+  ]
+}

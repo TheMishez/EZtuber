@@ -29,6 +29,7 @@ fn init_payload(core: &Core) -> Value {
         "overlayUrl": format!("http://127.0.0.1:{}/overlay/", core.port),
         "wsUrl": format!("ws://127.0.0.1:{}/ws", core.port),
         "hotkeyErrors": core.hotkey_errors,
+        "premades": serde_json::from_str::<Value>(store::PREMADE_INDEX).unwrap_or(Value::Null),
     })
 }
 
@@ -178,9 +179,10 @@ fn select_avatar(app: AppHandle, shared: Sh<'_>, id: String) -> Result<Value, St
     Ok(init_payload(&shared.lock()))
 }
 
+/// New avatar: blank (premade = null) or a copy of a bundled premade.
 #[tauri::command]
-fn create_avatar(app: AppHandle, shared: Sh<'_>, name: String, starter: bool) -> Result<Value, String> {
-    let a = shared.lock().store.create(&name, starter)?;
+fn create_avatar(app: AppHandle, shared: Sh<'_>, name: String, premade: Option<String>) -> Result<Value, String> {
+    let a = shared.lock().store.create(&name, premade.as_deref())?;
     activate_avatar(&app, a)?;
     Ok(init_payload(&shared.lock()))
 }
@@ -345,7 +347,7 @@ pub fn run() {
             let store = Store::new(data.join("avatars"))?;
 
             if store.list().is_empty() {
-                store.create("EZ Blob", true)?;
+                store.create("", Some("ez-blob"))?;
             }
             let avatar = settings
                 .active_avatar_id

@@ -8,7 +8,14 @@
       "id": "s_happy",
       "name": "Happy",
       "animation": "bounce",
-      "hotkey": "CommandOrControl+Alt+1",
+      "hotkey": "",
+      "midi": "",
+      "gamepad": "",
+      "mouse": "",
+      "effects": {
+        "float": false,
+        "dimQuiet": false
+      },
       "images": {
         "idle": "happy-idle.svg",
         "talk": "happy-talk.svg",
@@ -20,7 +27,14 @@
       "id": "s_tilted",
       "name": "Tilted",
       "animation": "shake",
-      "hotkey": "CommandOrControl+Alt+2",
+      "hotkey": "",
+      "midi": "",
+      "gamepad": "",
+      "mouse": "",
+      "effects": {
+        "float": false,
+        "dimQuiet": false
+      },
       "images": {
         "idle": "tilted-idle.svg",
         "talk": "tilted-talk.svg",

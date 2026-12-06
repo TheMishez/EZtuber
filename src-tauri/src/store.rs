@@ -9,18 +9,12 @@ pub const FORMAT: &str = "eztuber-avatar";
 pub const IMAGE_EXT: &[&str] = &["png", "apng", "gif", "webp", "jpg", "jpeg", "svg"];
 pub const ANIMATIONS: &[&str] = &["bounce", "shake", "none"];
 
-/// The bundled starter avatar, compiled into the binary.
-const DEFAULT_AVATAR: &[(&str, &[u8])] = &[
-    ("avatar.json", include_bytes!("../../assets/default-avatar/avatar.json")),
-    ("happy-idle.svg", include_bytes!("../../assets/default-avatar/happy-idle.svg")),
-    ("happy-talk.svg", include_bytes!("../../assets/default-avatar/happy-talk.svg")),
-    ("happy-idle-blink.svg", include_bytes!("../../assets/default-avatar/happy-idle-blink.svg")),
-    ("happy-talk-blink.svg", include_bytes!("../../assets/default-avatar/happy-talk-blink.svg")),
-    ("tilted-idle.svg", include_bytes!("../../assets/default-avatar/tilted-idle.svg")),
-    ("tilted-talk.svg", include_bytes!("../../assets/default-avatar/tilted-talk.svg")),
-    ("tilted-idle-blink.svg", include_bytes!("../../assets/default-avatar/tilted-idle-blink.svg")),
-    ("tilted-talk-blink.svg", include_bytes!("../../assets/default-avatar/tilted-talk-blink.svg")),
-];
+// Premade avatars from assets/premades, embedded at build time (see build.rs).
+include!(concat!(env!("OUT_DIR"), "/premades.rs"));
+
+pub fn premade_files(slug: &str) -> Option<&'static [(&'static str, &'static [u8])]> {
+    PREMADES.iter().find(|(s, _)| *s == slug).map(|(_, f)| *f)
+}
 
 #[derive(Serialize, Deserialize, Clone, Default, Debug)]
 #[serde(rename_all = "camelCase", default)]
@@ -198,18 +192,21 @@ impl Store {
         Ok(clean)
     }
 
-    /// New avatar. `starter = true` copies the bundled EZ Blob art.
-    pub fn create(&self, name: &str, starter: bool) -> Result<Avatar, String> {
+    /// New avatar: blank, or a copy of a bundled premade (e.g. "ez-blob", "croak").
+    pub fn create(&self, name: &str, premade: Option<&str>) -> Result<Avatar, String> {
         let id = new_id("a");
         let dir = self.dir(&id).ok_or("bad avatar id")?;
-        fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
         let mut a = Avatar { states: vec![blank_state("Default")], ..Default::default() };
-        if starter {
-            for (file, bytes) in DEFAULT_AVATAR {
+        if let Some(slug) = premade {
+            let files = premade_files(slug).ok_or_else(|| format!("unknown premade {slug}"))?;
+            fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+            for (file, bytes) in files {
                 fs::write(dir.join(file), bytes).map_err(|e| e.to_string())?;
             }
-            a = serde_json::from_slice(DEFAULT_AVATAR[0].1).map_err(|e| e.to_string())?;
+            let json = files.iter().find(|(f, _)| *f == "avatar.json").ok_or("premade has no avatar.json")?.1;
+            a = serde_json::from_slice(json).map_err(|e| e.to_string())?;
         }
+        fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
         if !name.trim().is_empty() {
             a.name = name.trim().into();
         }
@@ -300,6 +297,24 @@ pub fn base64_decode(s: &str) -> Result<Vec<u8>, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn premades_are_embedded_and_valid() {
+        let index: Vec<serde_json::Value> = serde_json::from_str(PREMADE_INDEX).unwrap();
+        assert!(index.len() >= 6);
+        for item in index {
+            let slug = item["slug"].as_str().unwrap();
+            let files = premade_files(slug).expect("premade embedded");
+            let json = files.iter().find(|(f, _)| *f == "avatar.json").unwrap().1;
+            let a: Avatar = serde_json::from_slice(json).unwrap();
+            for s in &a.states {
+                for img in [&s.images.idle, &s.images.talk, &s.images.idle_blink, &s.images.talk_blink] {
+                    let f = img.as_deref().unwrap();
+                    assert!(files.iter().any(|(n, _)| *n == f), "{slug}: missing {f}");
+                }
+            }
+        }
+    }
 
     #[test]
     fn base64_roundtrip() {

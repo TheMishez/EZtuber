@@ -118,6 +118,21 @@ const assert = (c, m) => { if (!c) throw new Error('FAIL: ' + m); console.log('o
     ws.send(JSON.stringify({ cmd: 'talk', on: null }));
   }
 
+  // Premade gallery.
+  await page.click('#newAvatar');
+  await page.waitForSelector('#premadeGrid .premade');
+  assert((await page.locator('#premadeGrid .premade').count()) === 7, 'gallery shows 6 premades + blank');
+  await page.waitForFunction(() => [...document.querySelectorAll('#premadeGrid img')].every((i) => i.complete && i.naturalWidth > 0));
+  assert(true, 'premade thumbnails load');
+  await page.screenshot({ path: '/tmp/ui-gallery.png' });
+  await page.click('#premadeGrid .premade:has-text("Croak")');
+  await page.waitForFunction(() => [...document.querySelectorAll('#avatarSelect option')].some((o) => o.selected && o.text === 'Croak'));
+  await frame.locator('#avatar[src*="chill-idle"]').waitFor({ timeout: 5000 });
+  assert((await page.locator('#stateList li').count()) === 2, 'Croak added with Chill + Hyped states');
+  ws.send(JSON.stringify({ cmd: 'setState', name: 'hyped' }));
+  await frame.locator('#avatar[src*="hyped-"]').waitFor({ timeout: 5000 });
+  assert(true, 'premade state switching works');
+
   // Bad commands.
   msgs.length = 0;
   ws.send('not json'); ws.send(JSON.stringify({ cmd: 'setState', name: 'nope' })); ws.send(JSON.stringify({ cmd: 'listStates' }));
