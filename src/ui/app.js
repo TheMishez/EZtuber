@@ -1,0 +1,405 @@
+// EZ Tuber control panel.
+(() => {
+  'use strict';
+  const T = window.__TAURI__;
+  const invoke = (cmd, args) => T.core.invoke(cmd, args);
+  const $ = (id) => document.getElementById(id);
+
+  let port = 0;
+  let settings = {};
+  let avatar = null;   // full avatar (file names, hotkeys) for editing
+  let live = { stateId: null, talking: false, muted: false };
+  let selectedId = null; // state open in the editor
+
+  // ---------- helpers ----------
+  function toast(msg, isErr = false) {
+    const t = $('toast');
+    t.textContent = msg;
+    t.className = 'toast' + (isErr ? ' err' : '');
+    t.hidden = false;
+    clearTimeout(toast.timer);
+    toast.timer = setTimeout(() => { t.hidden = true; }, 2600);
+  }
+  const debounce = (fn, ms) => { let h; return (...a) => { clearTimeout(h); h = setTimeout(() => fn(...a), ms); }; };
+  const fileUrl = (file) => (file && avatar
+    ? `http://127.0.0.1:${port}/avatar/${encodeURIComponent(avatar.id)}/${encodeURIComponent(file)}?v=${avatar.rev}`
+    : null);
+  const selected = () => (avatar ? avatar.states.find((s) => s.id === selectedId) : null);
+  const prettyKey = (k) => (k || '').replace('CommandOrControl', 'Ctrl');
+  const newId = () => 's_' + Math.random().toString(16).slice(2, 10);
+
+  let edits = 0;      // bumps on every local avatar edit
+  let savedEdits = 0; // value of `edits` the backend has confirmed
+
+  function applyInit(init) {
+    port = init.port;
+    settings = init.settings;
+    if (avatar && init.avatar.id === avatar.id && edits !== savedEdits) {
+      avatar.rev = init.avatar.rev; // unsaved local edits win; a save is already queued
+    } else {
+      avatar = init.avatar;
+    }
+    live = { stateId: init.snapshot.stateId, talking: init.snapshot.talking, muted: init.snapshot.muted };
+    if (!avatar.states.some((s) => s.id === selectedId)) selectedId = live.stateId || avatar.states[0].id;
+    $('version').textContent = 'v' + init.version;
+    $('obsUrl').value = init.overlayUrl;
+    $('wsUrl').value = init.wsUrl;
+    if (!$('preview').src) $('preview').src = init.overlayUrl;
+
+    const sel = $('avatarSelect');
+    sel.innerHTML = '';
+    for (const a of init.avatars) sel.add(new Option(a.name, a.id, false, a.id === avatar.id));
+
+    const errs = init.hotkeyErrors || [];
+    $('hotkeyErrors').hidden = !errs.length;
+    $('hotkeyErrors').textContent = errs.length ? 'These hotkeys could not be registered (in use by another app, or invalid):\n' + errs.join('\n') : '';
+    if (errs.length) toast(`${errs.length} hotkey(s) failed to register. See Settings.`, true);
+
+    renderSettings();
+    renderStates();
+    renderEditor();
+    renderLive();
+  }
+
+  // ---------- live state ----------
+  function renderLive() {
+    const b = $('talkBadge');
+    b.textContent = live.muted ? 'muted' : live.talking ? 'talking' : 'quiet';
+    b.className = 'badge' + (live.muted ? ' muted' : live.talking ? ' on' : '');
+    const m = $('muteBtn');
+    m.textContent = live.muted ? 'Muted' : 'Mic on';
+    m.classList.toggle('off', live.muted);
+    for (const li of $('stateList').children) li.classList.toggle('live', li.dataset.id === live.stateId);
+  }
+
+  T.event.listen('ez', ({ payload: m }) => {
+    if (m.event === 'snapshot') Object.assign(live, { stateId: m.stateId, talking: m.talking, muted: m.muted });
+    else if (m.event === 'state') live.stateId = m.stateId;
+    else if (m.event === 'talking') live.talking = m.talking;
+    else if (m.event === 'muted') live.muted = m.muted;
+    renderLive();
+  });
+
+  $('muteBtn').onclick = () => invoke('set_muted', { on: !live.muted });
+
+  // ---------- states list ----------
+  function renderStates() {
+    const ul = $('stateList');
+    ul.innerHTML = '';
+    for (const s of avatar.states) {
+      const li = document.createElement('li');
+      li.dataset.id = s.id;
+      li.classList.toggle('selected', s.id === selectedId);
+      li.classList.toggle('live', s.id === live.stateId);
+      const dot = document.createElement('span'); dot.className = 'dot';
+      const img = document.createElement('img'); img.className = 'mini'; img.alt = '';
+      const src = fileUrl(s.images.idle || s.images.talk);
+      if (src) img.src = src; else img.style.visibility = 'hidden';
+      const text = document.createElement('div'); text.className = 'nm';
+      text.textContent = s.name;
+      if (s.hotkey) {
+        const hk = document.createElement('div'); hk.className = 'hk'; hk.textContent = prettyKey(s.hotkey);
+        text.appendChild(hk);
+      }
+      li.append(dot, img, text);
+      li.onclick = () => {
+        selectedId = s.id;
+        invoke('set_state', { id: s.id });
+        renderStates();
+        renderEditor();
+      };
+      ul.appendChild(li);
+    }
+  }
+
+  $('addState').onclick = () => {
+    const s = { id: newId(), name: `State ${avatar.states.length + 1}`, animation: 'bounce', hotkey: '', images: { idle: null, talk: null, idleBlink: null, talkBlink: null } };
+    edits++;
+    avatar.states.push(s);
+    selectedId = s.id;
+    renderStates();
+    renderEditor();
+    saveAvatarNow();
+  };
+
+  // ---------- editor ----------
+  function renderEditor() {
+    const s = selected();
+    if (!s) return;
+    const set = (el, v) => { if (document.activeElement !== el) el.value = v; };
+    set($('avName'), avatar.name);
+    set($('stName'), s.name);
+    $('stAnim').value = s.animation;
+    $('stHotkey').value = prettyKey(s.hotkey);
+    $('stDefault').checked = avatar.defaultState === s.id;
+    $('deleteState').disabled = avatar.states.length <= 1;
+    for (const slot of document.querySelectorAll('.slot')) {
+      const file = s.images[slot.dataset.slot];
+      const thumb = slot.querySelector('.thumb');
+      const url = fileUrl(file);
+      thumb.style.backgroundImage = url ? `url("${url}")` : '';
+      thumb.textContent = url ? '' : 'none';
+      slot.querySelector('.clear').disabled = !file;
+    }
+  }
+
+  const saveAvatar = debounce(saveAvatarNow, 350);
+  async function saveAvatarNow() {
+    const sentAt = edits;
+    try {
+      const init = await invoke('save_avatar', { avatar });
+      savedEdits = Math.max(savedEdits, sentAt);
+      applyInit(init);
+    } catch (e) {
+      toast(String(e), true);
+    }
+  }
+  function editSelected(fn) {
+    const s = selected();
+    if (!s) return;
+    edits++;
+    fn(s);
+    renderStates();
+    saveAvatar();
+  }
+
+  $('stName').oninput = (e) => editSelected((s) => { s.name = e.target.value; });
+  $('stAnim').onchange = (e) => editSelected((s) => { s.animation = e.target.value; });
+  $('stDefault').onchange = (e) => { if (e.target.checked) { edits++; avatar.defaultState = selectedId; saveAvatar(); } else renderEditor(); };
+  $('deleteState').onclick = () => {
+    if (avatar.states.length <= 1) return;
+    edits++;
+    avatar.states = avatar.states.filter((s) => s.id !== selectedId);
+    selectedId = avatar.states[0].id;
+    renderStates();
+    renderEditor();
+    saveAvatarNow();
+  };
+
+  for (const slot of document.querySelectorAll('.slot')) {
+    const key = slot.dataset.slot;
+    slot.querySelector('.pick').onclick = async () => {
+      try {
+        const file = await invoke('import_image');
+        if (file) editSelected((s) => { s.images[key] = file; });
+      } catch (e) { toast(String(e), true); }
+    };
+    slot.querySelector('.clear').onclick = () => editSelected((s) => { s.images[key] = null; });
+  }
+
+  // ---------- hotkey capture ----------
+  // Builds Tauri accelerator strings like "CommandOrControl+Alt+1".
+  function keyName(code) {
+    if (/^Key[A-Z]$/.test(code)) return code.slice(3);
+    if (/^Digit[0-9]$/.test(code)) return code.slice(5);
+    if (/^F([1-9]|1[0-9]|2[0-4])$/.test(code)) return code;
+    if (/^Numpad[0-9]$/.test(code)) return code;
+    const ok = ['Space', 'Tab', 'Enter', 'Insert', 'Home', 'End', 'PageUp', 'PageDown', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight',
+      'Minus', 'Equal', 'BracketLeft', 'BracketRight', 'Backslash', 'Semicolon', 'Quote', 'Backquote', 'Comma', 'Period', 'Slash',
+      'NumpadAdd', 'NumpadSubtract', 'NumpadMultiply', 'NumpadDivide', 'NumpadDecimal', 'NumpadEnter', 'Pause', 'ScrollLock', 'PrintScreen'];
+    return ok.includes(code) ? code : null;
+  }
+  function hotkeyInput(el, onSet) {
+    el.addEventListener('focus', () => el.classList.add('listening'));
+    el.addEventListener('blur', () => el.classList.remove('listening'));
+    el.addEventListener('keydown', (e) => {
+      e.preventDefault();
+      if (e.code === 'Escape') { el.blur(); return; }
+      if ((e.code === 'Backspace' || e.code === 'Delete') && !e.ctrlKey && !e.altKey && !e.shiftKey) {
+        el.value = ''; onSet(''); return;
+      }
+      const key = keyName(e.code);
+      if (!key) return; // modifier alone or unsupported key
+      const parts = [];
+      if (e.ctrlKey) parts.push('CommandOrControl');
+      if (e.altKey) parts.push('Alt');
+      if (e.shiftKey) parts.push('Shift');
+      if (e.metaKey) parts.push('Super');
+      parts.push(key);
+      onSet(parts.join('+'));
+      el.value = prettyKey(parts.join('+'));
+      el.blur();
+    });
+  }
+  hotkeyInput($('stHotkey'), (v) => editSelected((s) => { s.hotkey = v; }));
+  hotkeyInput($('muteHotkey'), (v) => { settings.muteHotkey = v; saveSettings(); });
+  hotkeyInput($('pttHotkey'), (v) => { settings.pttHotkey = v; saveSettings(); });
+
+  // ---------- avatars ----------
+  $('avatarSelect').onchange = async (e) => {
+    try {
+      await flushAvatar();
+      applyInit(await invoke('select_avatar', { id: e.target.value }));
+    } catch (err) { toast(String(err), true); }
+  };
+  // Save pending edits before switching to another avatar.
+  async function flushAvatar() {
+    if (edits !== savedEdits) await saveAvatarNow();
+    edits = savedEdits = 0;
+  }
+  $('newAvatar').onclick = async () => {
+    try {
+      await flushAvatar();
+      applyInit(await invoke('create_avatar', { name: 'New avatar', starter: false }));
+      toast('New avatar created. Rename it and add images in the editor.');
+    } catch (e) { toast(String(e), true); }
+  };
+  $('deleteAvatar').onclick = async (e) => {
+    const btn = e.currentTarget;
+    if (!btn.dataset.armed) {
+      btn.dataset.armed = '1';
+      btn.textContent = 'Sure?';
+      setTimeout(() => { delete btn.dataset.armed; btn.textContent = 'Delete'; }, 3000);
+      return;
+    }
+    delete btn.dataset.armed;
+    btn.textContent = 'Delete';
+    try { applyInit(await invoke('delete_avatar', { id: avatar.id })); } catch (err) { toast(String(err), true); }
+  };
+  $('openFolder').onclick = () => invoke('open_avatar_folder').catch((e) => toast(String(e), true));
+  $('overlayBtn').onclick = async () => {
+    try {
+      const open = await invoke('toggle_overlay_window');
+      $('overlayBtn').textContent = open ? 'Close avatar window' : 'Open avatar window';
+    } catch (e) { toast(String(e), true); }
+  };
+
+  $('avName').oninput = (e) => { edits++; avatar.name = e.target.value; saveAvatar(); };
+
+  // ---------- tabs ----------
+  for (const tab of document.querySelectorAll('.tab')) {
+    tab.onclick = () => {
+      document.querySelectorAll('.tab').forEach((t) => t.classList.toggle('active', t === tab));
+      document.querySelectorAll('.tabpane').forEach((p) => p.classList.toggle('active', p.id === tab.dataset.tab));
+    };
+  }
+  for (const b of document.querySelectorAll('[data-copy]')) {
+    b.onclick = async () => {
+      await navigator.clipboard.writeText($(b.dataset.copy).value).catch(() => {});
+      toast('Copied');
+    };
+  }
+
+  // ---------- settings ----------
+  function renderSettings() {
+    $('threshold').value = Math.round(settings.threshold);
+    $('holdMs').value = settings.holdMs;
+    $('muteHotkey').value = prettyKey(settings.muteHotkey);
+    $('pttHotkey').value = prettyKey(settings.pttHotkey);
+    $('pttOnly').checked = settings.pttOnly;
+    $('overlayBg').value = ['transparent', '#00ff00', '#ff00ff'].includes(settings.overlayBg) ? settings.overlayBg : 'transparent';
+    $('port').value = settings.port;
+    $('meterThreshold').style.left = settings.threshold + '%';
+  }
+  const saveSettings = debounce(async () => {
+    try { applyInit(await invoke('save_settings', { settings })); } catch (e) { toast(String(e), true); }
+  }, 300);
+
+  const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
+  $('threshold').onchange = (e) => { settings.threshold = clamp(+e.target.value || 0, 0, 100); renderSettings(); saveSettings(); };
+  $('holdMs').onchange = (e) => { settings.holdMs = clamp(Math.round(+e.target.value || 0), 0, 2000); saveSettings(); };
+  $('pttOnly').onchange = (e) => {
+    settings.pttOnly = e.target.checked;
+    if (settings.pttOnly) invoke('set_mic_talking', { on: false });
+    saveSettings();
+  };
+  $('overlayBg').onchange = (e) => { settings.overlayBg = e.target.value; saveSettings(); };
+  $('port').onchange = (e) => { settings.port = clamp(Math.round(+e.target.value || 7856), 1024, 65535); saveSettings(); toast('Restart EZ Tuber to use the new port.'); };
+  $('micSelect').onchange = (e) => { settings.micDeviceId = e.target.value; saveSettings(); startMic(); };
+
+  // Drag on the meter to set the threshold.
+  const meter = $('meter');
+  function meterDrag(e) {
+    const r = meter.getBoundingClientRect();
+    settings.threshold = Math.round(clamp(((e.clientX - r.left) / r.width) * 100, 0, 100));
+    renderSettings();
+  }
+  meter.addEventListener('pointerdown', (e) => { meter.setPointerCapture(e.pointerId); meterDrag(e); });
+  meter.addEventListener('pointermove', (e) => { if (meter.hasPointerCapture(e.pointerId)) meterDrag(e); });
+  meter.addEventListener('pointerup', () => saveSettings());
+
+  // ---------- microphone ----------
+  let audio = null; // { ctx, stream }
+  let level = 0;    // 0..100 meter scale (-60..0 dBFS)
+  let lastDb = -Infinity;
+  let micTalking = false;
+  let lastLoud = 0;
+
+  async function listMics() {
+    const devices = await navigator.mediaDevices.enumerateDevices();
+    const sel = $('micSelect');
+    sel.innerHTML = '';
+    sel.add(new Option('System default', ''));
+    for (const d of devices.filter((x) => x.kind === 'audioinput' && x.deviceId !== 'default')) {
+      sel.add(new Option(d.label || 'Microphone', d.deviceId));
+    }
+    sel.value = [...sel.options].some((o) => o.value === settings.micDeviceId) ? settings.micDeviceId : '';
+  }
+
+  async function startMic() {
+    if (audio) {
+      audio.stream.getTracks().forEach((t) => t.stop());
+      audio.ctx.close();
+      audio = null;
+    }
+    const constraints = (id) => ({ audio: { deviceId: id ? { exact: id } : undefined, echoCancellation: false, noiseSuppression: false, autoGainControl: false } });
+    try {
+      let stream;
+      try {
+        stream = await navigator.mediaDevices.getUserMedia(constraints(settings.micDeviceId));
+      } catch (e) {
+        if (!settings.micDeviceId) throw e;
+        stream = await navigator.mediaDevices.getUserMedia(constraints('')); // saved mic unplugged: use default
+      }
+      const ctx = new AudioContext();
+      await ctx.audioWorklet.addModule('mic-worklet.js');
+      const node = new AudioWorkletNode(ctx, 'ez-level');
+      const silent = ctx.createGain();
+      silent.gain.value = 0; // keeps the graph pulling audio without playing your mic back
+      ctx.createMediaStreamSource(stream).connect(node).connect(silent).connect(ctx.destination);
+      node.port.onmessage = (e) => onLevel(e.data);
+      audio = { ctx, stream };
+      if (ctx.state !== 'running') ctx.resume().catch(() => {});
+      $('micError').hidden = true;
+      await listMics();
+    } catch (e) {
+      $('micError').hidden = false;
+      $('micError').textContent = `Couldn't open the microphone: ${e.message || e}. You can still use push-to-talk.`;
+    }
+  }
+  // Audio contexts may start suspended until the first click.
+  document.addEventListener('pointerdown', () => { if (audio && audio.ctx.state !== 'running') audio.ctx.resume(); });
+  navigator.mediaDevices && navigator.mediaDevices.addEventListener('devicechange', () => listMics().catch(() => {}));
+
+  function onLevel(db) {
+    lastDb = db;
+    level = clamp(((db + 60) / 60) * 100, 0, 100);
+    const now = performance.now();
+    let next = micTalking;
+    if (level >= settings.threshold) { next = true; lastLoud = now; }
+    else if (micTalking && now - lastLoud > settings.holdMs) next = false;
+    if (next !== micTalking) {
+      micTalking = next;
+      if (!settings.pttOnly) invoke('set_mic_talking', { on: micTalking });
+    }
+  }
+
+  function drawMeter() {
+    $('meterFill').style.width = level + '%';
+    $('meterFill').classList.toggle('hot', level >= settings.threshold);
+    $('levelText').textContent = Number.isFinite(lastDb) ? `${lastDb.toFixed(0)} dB` : '-∞ dB';
+    requestAnimationFrame(drawMeter);
+  }
+
+  // ---------- boot ----------
+  (async () => {
+    try {
+      applyInit(await invoke('get_init'));
+    } catch (e) {
+      toast('Failed to start: ' + e, true);
+      return;
+    }
+    drawMeter();
+    startMic();
+  })();
+})();

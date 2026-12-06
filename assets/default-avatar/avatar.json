@@ -1,0 +1,32 @@
+{
+  "format": "eztuber-avatar",
+  "version": 1,
+  "name": "EZ Blob",
+  "defaultState": "s_happy",
+  "states": [
+    {
+      "id": "s_happy",
+      "name": "Happy",
+      "animation": "bounce",
+      "hotkey": "CommandOrControl+Alt+1",
+      "images": {
+        "idle": "happy-idle.svg",
+        "talk": "happy-talk.svg",
+        "idleBlink": "happy-idle-blink.svg",
+        "talkBlink": "happy-talk-blink.svg"
+      }
+    },
+    {
+      "id": "s_tilted",
+      "name": "Tilted",
+      "animation": "shake",
+      "hotkey": "CommandOrControl+Alt+2",
+      "images": {
+        "idle": "tilted-idle.svg",
+        "talk": "tilted-talk.svg",
+        "idleBlink": "tilted-idle-blink.svg",
+        "talkBlink": "tilted-talk-blink.svg"
+      }
+    }
+  ]
+}

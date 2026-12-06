@@ -1,0 +1,122 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>EZ Tuber</title>
+  <link rel="stylesheet" href="app.css">
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand"><span class="logo">EZ</span> Tuber <span id="version" class="muted"></span></div>
+    <div class="avatar-pick">
+      <label for="avatarSelect" class="muted">Avatar</label>
+      <select id="avatarSelect"></select>
+      <button id="newAvatar" title="New avatar">New</button>
+      <button id="deleteAvatar" class="ghost" title="Delete this avatar">Delete</button>
+      <button id="openFolder" class="ghost" title="Open this avatar's folder">Folder</button>
+    </div>
+    <nav class="tabs">
+      <button class="tab active" data-tab="avatarTab">Avatar</button>
+      <button class="tab" data-tab="settingsTab">Settings</button>
+      <button class="tab" data-tab="obsTab">OBS / Stream Deck</button>
+    </nav>
+  </header>
+
+  <main>
+    <!-- Left: states -->
+    <aside class="panel states">
+      <div class="panel-head">
+        <h2>States</h2>
+        <button id="addState" title="Add a state">+ Add</button>
+      </div>
+      <ul id="stateList"></ul>
+      <p class="muted small">Click a state to switch to it live. Give each one a hotkey to switch mid-game.</p>
+    </aside>
+
+    <!-- Center: preview + mic -->
+    <section class="panel center">
+      <div class="preview-wrap">
+        <iframe id="preview" title="Avatar preview"></iframe>
+        <div id="talkBadge" class="badge">quiet</div>
+      </div>
+      <div class="mic">
+        <div class="mic-row">
+          <button id="muteBtn" class="mute">Mic on</button>
+          <div class="meter" id="meter" title="Drag to set the talk threshold">
+            <div class="meter-fill" id="meterFill"></div>
+            <div class="meter-threshold" id="meterThreshold"></div>
+          </div>
+          <span id="levelText" class="muted mono">-∞ dB</span>
+        </div>
+        <p id="micError" class="error" hidden></p>
+      </div>
+      <button id="overlayBtn" class="wide">Open avatar window</button>
+    </section>
+
+    <!-- Right: tabbed side -->
+    <section class="panel side">
+      <div id="avatarTab" class="tabpane active">
+        <label>Avatar name <input id="avName" maxlength="80"></label>
+        <h2>Edit state</h2>
+        <div id="editor">
+          <label>Name <input id="stName" maxlength="60"></label>
+          <label>Animation while talking
+            <select id="stAnim">
+              <option value="bounce">Hop when you start talking</option>
+              <option value="shake">Shake while talking</option>
+              <option value="none">None</option>
+            </select>
+          </label>
+          <label>Hotkey <input id="stHotkey" class="hotkey" readonly placeholder="Click, then press keys"></label>
+          <div class="slots">
+            <div class="slot" data-slot="idle"><span>Idle</span><div class="thumb"></div><div class="slot-btns"><button class="pick">Choose</button><button class="clear ghost">Clear</button></div></div>
+            <div class="slot" data-slot="talk"><span>Talking</span><div class="thumb"></div><div class="slot-btns"><button class="pick">Choose</button><button class="clear ghost">Clear</button></div></div>
+            <div class="slot" data-slot="idleBlink"><span>Idle + blink</span><div class="thumb"></div><div class="slot-btns"><button class="pick">Choose</button><button class="clear ghost">Clear</button></div></div>
+            <div class="slot" data-slot="talkBlink"><span>Talking + blink</span><div class="thumb"></div><div class="slot-btns"><button class="pick">Choose</button><button class="clear ghost">Clear</button></div></div>
+          </div>
+          <p class="muted small">PNG, GIF, APNG, WebP, JPG or SVG. GIFs animate. Blink images are optional.</p>
+          <div class="row">
+            <label class="check"><input type="checkbox" id="stDefault"> Start in this state</label>
+            <button id="deleteState" class="ghost danger">Delete state</button>
+          </div>
+        </div>
+      </div>
+
+      <div id="settingsTab" class="tabpane">
+        <h2>Settings</h2>
+        <label>Microphone <select id="micSelect"></select></label>
+        <label>Talk threshold <input type="number" id="threshold" min="0" max="100" step="1"></label>
+        <label>Hold after talking (ms) <input type="number" id="holdMs" min="0" max="2000" step="10"></label>
+        <label>Mute hotkey <input id="muteHotkey" class="hotkey" readonly placeholder="Click, then press keys"></label>
+        <label>Push-to-talk hotkey <input id="pttHotkey" class="hotkey" readonly placeholder="Click, then press keys"></label>
+        <label class="check"><input type="checkbox" id="pttOnly"> Push-to-talk only (ignore mic)</label>
+        <label>Avatar window background
+          <select id="overlayBg">
+            <option value="transparent">Transparent</option>
+            <option value="#00ff00">Green screen</option>
+            <option value="#ff00ff">Magenta screen</option>
+          </select>
+        </label>
+        <label>Server port <input type="number" id="port" min="1024" max="65535"></label>
+        <p class="muted small">Port changes apply after restarting EZ Tuber. Backspace clears a hotkey field.</p>
+        <p id="hotkeyErrors" class="error" hidden></p>
+      </div>
+
+      <div id="obsTab" class="tabpane">
+        <h2>OBS browser source</h2>
+        <p class="small">In OBS: <b>Sources → + → Browser</b>, paste this URL, set width and height (e.g. 600×600). The background is transparent.</p>
+        <div class="copy-row"><input id="obsUrl" readonly><button data-copy="obsUrl">Copy</button></div>
+        <p class="small">Need a solid background? Add <code>?bg=00ff00</code> to the end.</p>
+        <h2>WebSocket API</h2>
+        <p class="small">Stream Deck (with any WebSocket plugin), Touch Portal, scripts, bots: connect here and send JSON like <code>{"cmd":"setState","name":"Tilted"}</code>. See docs/WEBSOCKET_API.md.</p>
+        <div class="copy-row"><input id="wsUrl" readonly><button data-copy="wsUrl">Copy</button></div>
+      </div>
+    </section>
+  </main>
+
+  <div id="toast" class="toast" hidden></div>
+
+  <script src="app.js"></script>
+</body>
+</html>

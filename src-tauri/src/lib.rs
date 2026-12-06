@@ -1,0 +1,298 @@
+mod engine;
+mod server;
+mod settings;
+mod shared;
+mod store;
+mod ws;
+
+use serde_json::{json, Value};
+use settings::Settings;
+use shared::{Core, Hub, Shared};
+use std::sync::{Arc, Mutex};
+use store::{Avatar, Store};
+use tauri::{AppHandle, Emitter, Manager, State, WebviewUrl, WebviewWindowBuilder};
+use tauri_plugin_dialog::DialogExt;
+use tauri_plugin_global_shortcut::{GlobalShortcutExt, ShortcutState};
+use tauri_plugin_opener::OpenerExt;
+
+type Sh<'a> = State<'a, Arc<Shared>>;
+
+fn init_payload(core: &Core) -> Value {
+    json!({
+        "version": env!("CARGO_PKG_VERSION"),
+        "settings": core.settings,
+        "avatars": core.store.list(),
+        "avatar": core.engine.avatar,
+        "snapshot": core.engine.snapshot(),
+        "port": core.port,
+        "overlayUrl": format!("http://127.0.0.1:{}/overlay/", core.port),
+        "wsUrl": format!("ws://127.0.0.1:{}/ws", core.port),
+        "hotkeyErrors": core.hotkey_errors,
+    })
+}
+
+/// (Re)registers every global hotkey: one per avatar state, plus mute and push-to-talk.
+fn register_hotkeys(app: &AppHandle) {
+    let shared = app.state::<Arc<Shared>>().inner().clone();
+    let (states, mute, ptt) = {
+        let core = shared.lock();
+        let states: Vec<(String, String, String)> = core
+            .engine
+            .avatar
+            .iter()
+            .flat_map(|a| a.states.iter())
+            .filter(|s| !s.hotkey.trim().is_empty())
+            .map(|s| (s.id.clone(), s.name.clone(), s.hotkey.trim().to_string()))
+            .collect();
+        (states, core.settings.mute_hotkey.trim().to_string(), core.settings.ptt_hotkey.trim().to_string())
+    };
+
+    let gs = app.global_shortcut();
+    let _ = gs.unregister_all();
+    let mut errors = Vec::new();
+
+    for (id, name, hk) in states {
+        let sh = shared.clone();
+        let r = gs.on_shortcut(hk.as_str(), move |_app, _sc, ev| {
+            if ev.state == ShortcutState::Pressed {
+                sh.with_engine(|e| ((), e.set_state(&id).unwrap_or_default()));
+            }
+        });
+        if let Err(e) = r {
+            errors.push(format!("{name} ({hk}): {e}"));
+        }
+    }
+    if !mute.is_empty() {
+        let sh = shared.clone();
+        if let Err(e) = gs.on_shortcut(mute.as_str(), move |_app, _sc, ev| {
+            if ev.state == ShortcutState::Pressed {
+                sh.with_engine(|e| {
+                    let on = !e.muted;
+                    ((), e.set_muted(on))
+                });
+            }
+        }) {
+            errors.push(format!("Mute ({mute}): {e}"));
+        }
+    }
+    if !ptt.is_empty() {
+        let sh = shared.clone();
+        if let Err(e) = gs.on_shortcut(ptt.as_str(), move |_app, _sc, ev| {
+            let on = if ev.state == ShortcutState::Pressed { Some(true) } else { None };
+            sh.with_engine(|e| ((), e.set_talk_override(on)));
+        }) {
+            errors.push(format!("Push-to-talk ({ptt}): {e}"));
+        }
+    }
+    shared.lock().hotkey_errors = errors;
+}
+
+fn activate_avatar(app: &AppHandle, a: Avatar) -> Result<(), String> {
+    let shared = app.state::<Arc<Shared>>().inner().clone();
+    {
+        let mut core = shared.lock();
+        core.settings.active_avatar_id = Some(a.id.clone());
+        let path = core.settings_path.clone();
+        core.settings.save(&path)?;
+    }
+    shared.with_engine(|e| ((), e.set_avatar(a)));
+    register_hotkeys(app);
+    Ok(())
+}
+
+#[tauri::command]
+fn get_init(shared: Sh<'_>) -> Value {
+    init_payload(&shared.lock())
+}
+
+#[tauri::command]
+fn save_settings(app: AppHandle, shared: Sh<'_>, settings: Settings) -> Result<Value, String> {
+    {
+        let mut core = shared.lock();
+        let path = core.settings_path.clone();
+        // The active avatar is managed by select_avatar; keep the stored one.
+        let active = core.settings.active_avatar_id.clone();
+        core.settings = Settings { active_avatar_id: active, ..settings };
+        core.settings.save(&path)?;
+    }
+    register_hotkeys(&app);
+    Ok(init_payload(&shared.lock()))
+}
+
+#[tauri::command]
+fn select_avatar(app: AppHandle, shared: Sh<'_>, id: String) -> Result<Value, String> {
+    let a = shared.lock().store.load(&id)?;
+    activate_avatar(&app, a)?;
+    Ok(init_payload(&shared.lock()))
+}
+
+#[tauri::command]
+fn create_avatar(app: AppHandle, shared: Sh<'_>, name: String, starter: bool) -> Result<Value, String> {
+    let a = shared.lock().store.create(&name, starter)?;
+    activate_avatar(&app, a)?;
+    Ok(init_payload(&shared.lock()))
+}
+
+#[tauri::command]
+fn delete_avatar(app: AppHandle, shared: Sh<'_>, id: String) -> Result<Value, String> {
+    let next = {
+        let core = shared.lock();
+        let list = core.store.list();
+        if list.len() <= 1 {
+            return Err("You need at least one avatar.".into());
+        }
+        core.store.remove(&id)?;
+        let next_id = list.into_iter().find(|a| a.id != id).map(|a| a.id).unwrap_or_default();
+        core.store.load(&next_id)?
+    };
+    activate_avatar(&app, next)?;
+    Ok(init_payload(&shared.lock()))
+}
+
+#[tauri::command]
+fn save_avatar(app: AppHandle, shared: Sh<'_>, avatar: Avatar) -> Result<Value, String> {
+    let saved = {
+        let core = shared.lock();
+        if core.engine.avatar.as_ref().map(|a| &a.id) != Some(&avatar.id) {
+            return Err("That avatar isn't the active one.".into());
+        }
+        core.store.save(avatar)?
+    };
+    shared.with_engine(|e| ((), e.set_avatar(saved)));
+    register_hotkeys(&app);
+    Ok(init_payload(&shared.lock()))
+}
+
+/// Opens a file picker and copies the chosen image into the active avatar's folder.
+#[tauri::command]
+async fn import_image(app: AppHandle) -> Result<Option<String>, String> {
+    let Some(picked) = app
+        .dialog()
+        .file()
+        .set_title("Choose an image")
+        .add_filter("Images", store::IMAGE_EXT)
+        .blocking_pick_file()
+    else {
+        return Ok(None);
+    };
+    let path = picked.into_path().map_err(|e| e.to_string())?;
+    let shared = app.state::<Arc<Shared>>().inner().clone();
+    let core = shared.lock();
+    let id = core.engine.avatar.as_ref().map(|a| a.id.clone()).ok_or("no active avatar")?;
+    core.store.import_image(&id, &path).map(Some)
+}
+
+#[tauri::command]
+fn set_mic_talking(shared: Sh<'_>, on: bool) {
+    shared.with_engine(|e| ((), e.set_mic_talking(on)));
+}
+
+#[tauri::command]
+fn set_state(shared: Sh<'_>, id: String) -> bool {
+    shared.with_engine(|e| match e.set_state(&id) {
+        Some(ev) => (true, ev),
+        None => (false, vec![]),
+    })
+}
+
+#[tauri::command]
+fn set_muted(shared: Sh<'_>, on: bool) {
+    shared.with_engine(|e| ((), e.set_muted(on)));
+}
+
+#[tauri::command]
+async fn toggle_overlay_window(app: AppHandle) -> Result<bool, String> {
+    if let Some(w) = app.get_webview_window("overlay") {
+        w.close().map_err(|e| e.to_string())?;
+        return Ok(false);
+    }
+    let (port, bg) = {
+        let shared = app.state::<Arc<Shared>>();
+        let core = shared.lock();
+        (core.port, core.settings.overlay_bg.trim_start_matches('#').to_string())
+    };
+    let url = format!("http://127.0.0.1:{port}/overlay/?window=1&bg={bg}");
+    let builder = WebviewWindowBuilder::new(&app, "overlay", WebviewUrl::External(url.parse::<tauri::Url>().map_err(|e| format!("{e}"))?))
+        .title("EZ Tuber Avatar")
+        .inner_size(420.0, 420.0)
+        .decorations(false)
+        .always_on_top(true)
+        .shadow(false);
+    #[cfg(not(target_os = "macos"))]
+    let builder = builder.transparent(true);
+    builder.build().map_err(|e| e.to_string())?;
+    Ok(true)
+}
+
+#[tauri::command]
+fn open_avatar_folder(app: AppHandle, shared: Sh<'_>) -> Result<(), String> {
+    let dir = {
+        let core = shared.lock();
+        let id = core.engine.avatar.as_ref().map(|a| a.id.clone()).ok_or("no active avatar")?;
+        core.store.dir(&id).ok_or("bad avatar id")?
+    };
+    app.opener()
+        .open_path(dir.to_string_lossy().to_string(), None::<&str>)
+        .map_err(|e| e.to_string())
+}
+
+#[cfg_attr(mobile, tauri::mobile_entry_point)]
+pub fn run() {
+    tauri::Builder::default()
+        .plugin(tauri_plugin_global_shortcut::Builder::new().build())
+        .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_opener::init())
+        .setup(|app| {
+            let data = app.path().app_data_dir()?;
+            let settings_path = data.join("settings.json");
+            let mut settings = Settings::load(&settings_path);
+            let store = Store::new(data.join("avatars"))?;
+
+            if store.list().is_empty() {
+                store.create("EZ Blob", true)?;
+            }
+            let avatar = settings
+                .active_avatar_id
+                .as_deref()
+                .and_then(|id| store.load(id).ok())
+                .or_else(|| store.list().first().and_then(|a| store.load(&a.id).ok()))
+                .ok_or("could not load any avatar")?;
+            settings.active_avatar_id = Some(avatar.id.clone());
+            let _ = settings.save(&settings_path);
+
+            let mut engine = engine::Engine::default();
+            engine.set_avatar(avatar);
+            let preferred_port = settings.port;
+            let shared = Arc::new(Shared {
+                core: Mutex::new(Core { engine, settings, settings_path, store, port: 0, hotkey_errors: vec![] }),
+                hub: Hub::default(),
+            });
+
+            let handle = app.handle().clone();
+            shared.hub.set_emitter(Box::new(move |ev| {
+                let _ = handle.emit("ez", ev.clone());
+            }));
+            let port = server::start(shared.clone(), preferred_port)?;
+            shared.lock().port = port;
+
+            app.manage(shared);
+            register_hotkeys(app.handle());
+            Ok(())
+        })
+        .invoke_handler(tauri::generate_handler![
+            get_init,
+            save_settings,
+            select_avatar,
+            create_avatar,
+            delete_avatar,
+            save_avatar,
+            import_image,
+            set_mic_talking,
+            set_state,
+            set_muted,
+            toggle_overlay_window,
+            open_avatar_folder,
+        ])
+        .run(tauri::generate_context!())
+        .expect("error while running EZ Tuber");
+}

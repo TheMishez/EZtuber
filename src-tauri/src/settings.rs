@@ -1,0 +1,56 @@
+use serde::{Deserialize, Serialize};
+use std::path::Path;
+
+pub const DEFAULT_PORT: u16 = 7856;
+
+#[derive(Serialize, Deserialize, Clone, Debug)]
+#[serde(rename_all = "camelCase", default)]
+pub struct Settings {
+    /// Local server port for the OBS browser source and WebSocket API.
+    pub port: u16,
+    pub mic_device_id: String,
+    /// 0–100 on the meter scale (-60 dBFS .. 0 dBFS).
+    pub threshold: f64,
+    /// How long to keep "talking" after the level drops below the threshold.
+    pub hold_ms: u64,
+    pub active_avatar_id: Option<String>,
+    pub mute_hotkey: String,
+    pub ptt_hotkey: String,
+    /// When set, the mic is ignored and only push-to-talk opens the mouth.
+    pub ptt_only: bool,
+    /// "transparent" or a hex colour like "#00ff00" for the overlay window.
+    pub overlay_bg: String,
+}
+
+impl Default for Settings {
+    fn default() -> Self {
+        Self {
+            port: DEFAULT_PORT,
+            mic_device_id: String::new(),
+            threshold: 30.0,
+            hold_ms: 250,
+            active_avatar_id: None,
+            mute_hotkey: "CommandOrControl+Alt+M".into(),
+            ptt_hotkey: String::new(),
+            ptt_only: false,
+            overlay_bg: "transparent".into(),
+        }
+    }
+}
+
+impl Settings {
+    pub fn load(path: &Path) -> Self {
+        std::fs::read_to_string(path)
+            .ok()
+            .and_then(|t| serde_json::from_str(&t).ok())
+            .unwrap_or_default()
+    }
+
+    pub fn save(&self, path: &Path) -> Result<(), String> {
+        if let Some(dir) = path.parent() {
+            std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
+        }
+        let text = serde_json::to_string_pretty(self).map_err(|e| e.to_string())?;
+        std::fs::write(path, text).map_err(|e| e.to_string())
+    }
+}

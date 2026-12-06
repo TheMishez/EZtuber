@@ -1,0 +1,232 @@
+//! Avatars on disk: <root>/<avatarId>/avatar.json + image files.
+//! Format documented in docs/AVATAR_FORMAT.md.
+
+use serde::{Deserialize, Serialize};
+use std::fs;
+use std::path::{Path, PathBuf};
+
+pub const FORMAT: &str = "eztuber-avatar";
+pub const IMAGE_EXT: &[&str] = &["png", "apng", "gif", "webp", "jpg", "jpeg", "svg"];
+pub const ANIMATIONS: &[&str] = &["bounce", "shake", "none"];
+
+/// The bundled starter avatar, compiled into the binary.
+const DEFAULT_AVATAR: &[(&str, &[u8])] = &[
+    ("avatar.json", include_bytes!("../../assets/default-avatar/avatar.json")),
+    ("happy-idle.svg", include_bytes!("../../assets/default-avatar/happy-idle.svg")),
+    ("happy-talk.svg", include_bytes!("../../assets/default-avatar/happy-talk.svg")),
+    ("happy-idle-blink.svg", include_bytes!("../../assets/default-avatar/happy-idle-blink.svg")),
+    ("happy-talk-blink.svg", include_bytes!("../../assets/default-avatar/happy-talk-blink.svg")),
+    ("tilted-idle.svg", include_bytes!("../../assets/default-avatar/tilted-idle.svg")),
+    ("tilted-talk.svg", include_bytes!("../../assets/default-avatar/tilted-talk.svg")),
+    ("tilted-idle-blink.svg", include_bytes!("../../assets/default-avatar/tilted-idle-blink.svg")),
+    ("tilted-talk-blink.svg", include_bytes!("../../assets/default-avatar/tilted-talk-blink.svg")),
+];
+
+#[derive(Serialize, Deserialize, Clone, Default, Debug)]
+#[serde(rename_all = "camelCase", default)]
+pub struct Images {
+    pub idle: Option<String>,
+    pub talk: Option<String>,
+    pub idle_blink: Option<String>,
+    pub talk_blink: Option<String>,
+}
+
+#[derive(Serialize, Deserialize, Clone, Default, Debug)]
+#[serde(rename_all = "camelCase", default)]
+pub struct AvatarState {
+    pub id: String,
+    pub name: String,
+    pub animation: String,
+    pub hotkey: String,
+    pub images: Images,
+}
+
+#[derive(Serialize, Deserialize, Clone, Default, Debug)]
+#[serde(rename_all = "camelCase", default)]
+pub struct Avatar {
+    pub format: String,
+    pub version: u32,
+    pub id: String,
+    pub name: String,
+    pub rev: u64,
+    pub default_state: Option<String>,
+    pub states: Vec<AvatarState>,
+}
+
+#[derive(Serialize, Clone, Debug)]
+pub struct AvatarInfo {
+    pub id: String,
+    pub name: String,
+}
+
+pub fn valid_id(id: &str) -> bool {
+    !id.is_empty() && id.len() <= 64 && id.chars().all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-')
+}
+
+/// A bare file name that stays inside the avatar folder.
+pub fn valid_file_name(name: &str) -> bool {
+    !name.is_empty()
+        && name.len() <= 128
+        && name != "."
+        && name != ".."
+        && !name.contains(['/', '\\', ':', '\0'])
+}
+
+pub fn new_id(prefix: &str) -> String {
+    use std::collections::hash_map::RandomState;
+    use std::hash::{BuildHasher, Hasher};
+    use std::time::{SystemTime, UNIX_EPOCH};
+    let mut h = RandomState::new().build_hasher();
+    h.write_u128(SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_nanos()).unwrap_or(0));
+    format!("{}_{:08x}", prefix, h.finish() as u32)
+}
+
+pub fn blank_state(name: &str) -> AvatarState {
+    AvatarState { id: new_id("s"), name: name.into(), animation: "bounce".into(), ..Default::default() }
+}
+
+fn clean_file(f: Option<String>) -> Option<String> {
+    f.filter(|s| valid_file_name(s))
+}
+
+/// Fixes up anything hand-edited or sent from the UI so the rest of the app can trust it.
+pub fn normalize(mut a: Avatar, id: &str) -> Avatar {
+    a.format = FORMAT.into();
+    a.version = 1;
+    a.id = id.into();
+    a.name = a.name.chars().take(80).collect();
+    if a.name.trim().is_empty() {
+        a.name = "Avatar".into();
+    }
+    let mut seen = std::collections::HashSet::new();
+    for s in a.states.iter_mut() {
+        if !valid_id(&s.id) || !seen.insert(s.id.clone()) {
+            s.id = new_id("s");
+            seen.insert(s.id.clone());
+        }
+        s.name = s.name.chars().take(60).collect();
+        if s.name.trim().is_empty() {
+            s.name = "State".into();
+        }
+        if !ANIMATIONS.contains(&s.animation.as_str()) {
+            s.animation = "bounce".into();
+        }
+        let im = std::mem::take(&mut s.images);
+        s.images = Images {
+            idle: clean_file(im.idle),
+            talk: clean_file(im.talk),
+            idle_blink: clean_file(im.idle_blink),
+            talk_blink: clean_file(im.talk_blink),
+        };
+    }
+    if a.states.is_empty() {
+        a.states.push(blank_state("Default"));
+    }
+    if !a.states.iter().any(|s| Some(&s.id) == a.default_state.as_ref()) {
+        a.default_state = Some(a.states[0].id.clone());
+    }
+    a
+}
+
+pub struct Store {
+    root: PathBuf,
+}
+
+impl Store {
+    pub fn new(root: PathBuf) -> std::io::Result<Self> {
+        fs::create_dir_all(&root)?;
+        Ok(Self { root })
+    }
+
+    pub fn dir(&self, id: &str) -> Option<PathBuf> {
+        valid_id(id).then(|| self.root.join(id))
+    }
+
+    pub fn list(&self) -> Vec<AvatarInfo> {
+        let mut out: Vec<AvatarInfo> = fs::read_dir(&self.root)
+            .into_iter()
+            .flatten()
+            .flatten()
+            .filter_map(|e| {
+                let id = e.file_name().to_string_lossy().into_owned();
+                self.load(&id).ok().map(|a| AvatarInfo { id: a.id, name: a.name })
+            })
+            .collect();
+        out.sort_by(|a, b| a.name.to_lowercase().cmp(&b.name.to_lowercase()));
+        out
+    }
+
+    pub fn load(&self, id: &str) -> Result<Avatar, String> {
+        let dir = self.dir(id).ok_or("bad avatar id")?;
+        let text = fs::read_to_string(dir.join("avatar.json")).map_err(|e| e.to_string())?;
+        let a: Avatar = serde_json::from_str(&text).map_err(|e| e.to_string())?;
+        Ok(normalize(a, id))
+    }
+
+    pub fn save(&self, a: Avatar) -> Result<Avatar, String> {
+        let id = a.id.clone();
+        let dir = self.dir(&id).ok_or("bad avatar id")?;
+        let mut clean = normalize(a, &id);
+        clean.rev += 1;
+        fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+        let tmp = dir.join("avatar.json.tmp");
+        let text = serde_json::to_string_pretty(&clean).map_err(|e| e.to_string())?;
+        fs::write(&tmp, text).map_err(|e| e.to_string())?;
+        fs::rename(&tmp, dir.join("avatar.json")).map_err(|e| e.to_string())?;
+        Ok(clean)
+    }
+
+    /// New avatar. `starter = true` copies the bundled EZ Blob art.
+    pub fn create(&self, name: &str, starter: bool) -> Result<Avatar, String> {
+        let id = new_id("a");
+        let dir = self.dir(&id).ok_or("bad avatar id")?;
+        fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+        let mut a = Avatar { states: vec![blank_state("Default")], ..Default::default() };
+        if starter {
+            for (file, bytes) in DEFAULT_AVATAR {
+                fs::write(dir.join(file), bytes).map_err(|e| e.to_string())?;
+            }
+            a = serde_json::from_slice(DEFAULT_AVATAR[0].1).map_err(|e| e.to_string())?;
+        }
+        if !name.trim().is_empty() {
+            a.name = name.trim().into();
+        }
+        a.id = id;
+        a.rev = 0;
+        self.save(a)
+    }
+
+    pub fn remove(&self, id: &str) -> Result<(), String> {
+        let dir = self.dir(id).ok_or("bad avatar id")?;
+        fs::remove_dir_all(dir).map_err(|e| e.to_string())
+    }
+
+    /// Copies an image into the avatar folder and returns its new file name.
+    pub fn import_image(&self, id: &str, src: &Path) -> Result<String, String> {
+        let dir = self.dir(id).ok_or("bad avatar id")?;
+        let ext = src.extension().map(|e| e.to_string_lossy().to_lowercase()).unwrap_or_default();
+        if !IMAGE_EXT.contains(&ext.as_str()) {
+            return Err(format!("unsupported image type .{ext}"));
+        }
+        let stem: String = src
+            .file_stem()
+            .map(|s| s.to_string_lossy().into_owned())
+            .unwrap_or_default()
+            .chars()
+            .map(|c| if c.is_ascii_alphanumeric() || c == '-' || c == '_' { c } else { '-' })
+            .take(40)
+            .collect();
+        let stem = if stem.is_empty() { "image".to_string() } else { stem };
+        let name = format!("{stem}-{}.{ext}", &new_id("x")[2..8]);
+        fs::copy(src, dir.join(&name)).map_err(|e| e.to_string())?;
+        Ok(name)
+    }
+
+    /// Path to an image inside an avatar folder, refusing anything that escapes it.
+    pub fn file_path(&self, id: &str, file: &str) -> Option<PathBuf> {
+        if !valid_file_name(file) {
+            return None;
+        }
+        self.dir(id).map(|d| d.join(file))
+    }
+}

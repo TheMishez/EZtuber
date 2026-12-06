@@ -1,0 +1,18 @@
+{
+  "name": "ez-tuber",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Free, open-source PNGtuber app by EZGGco (Tauri)",
+  "license": "MIT",
+  "scripts": {
+    "dev": "tauri dev",
+    "build": "tauri build",
+    "icons": "tauri icon assets/icon.png",
+    "dev:web": "node dev/dev-server.js",
+    "test:rust": "cd src-tauri && cargo test",
+    "test:e2e": "node test/e2e.js"
+  },
+  "devDependencies": {
+    "@tauri-apps/cli": "^2"
+  }
+}

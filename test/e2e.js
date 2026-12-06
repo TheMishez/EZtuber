@@ -1,0 +1,100 @@
+// Browser test against the dev server: control panel, overlay, WebSocket API, fake mic.
+// Needs Playwright: npm i -D playwright && npx playwright install chromium
+const { chromium } = require('playwright');
+const BASE = process.env.BASE || 'http://127.0.0.1:7856';
+const assert = (c, m) => { if (!c) throw new Error('FAIL: ' + m); console.log('ok -', m); };
+
+(async () => {
+  const browser = await chromium.launch({ args: ['--use-fake-ui-for-media-stream', '--use-fake-device-for-media-stream', '--autoplay-policy=no-user-gesture-required'] });
+  const page = await browser.newPage({ viewport: { width: 1280, height: 800 } });
+  const errors = [];
+  page.on('pageerror', (e) => errors.push(e.message));
+  if (process.env.TRACE) page.on('request', (r) => { if (r.url().includes('invoke') && !r.url().includes('mic')) console.log('->', r.url().split('/').pop(), (r.postData() || '').slice(0, 300)); });
+  page.on('console', (m) => { if (m.type() === 'error') errors.push(m.text()); });
+
+  // WebSocket API from Node (no Origin header, like a Stream Deck plugin).
+  const ws = new WebSocket(BASE.replace('http', 'ws') + '/ws');
+  const msgs = [];
+  ws.onmessage = (e) => msgs.push(JSON.parse(e.data));
+  await new Promise((r) => (ws.onopen = r));
+  await new Promise((r) => setTimeout(r, 200));
+  assert(msgs[0] && msgs[0].event === 'snapshot' && msgs[0].avatar.states.length === 2, 'WS sends snapshot first');
+
+  await page.goto(BASE + '/ui/');
+  await page.waitForSelector('#stateList li');
+  assert((await page.locator('#stateList li').count()) === 2, 'control panel lists 2 states');
+  const frame = page.frameLocator('#preview');
+  await frame.locator('#avatar').waitFor();
+  assert(/happy-/.test(await frame.locator('#avatar').getAttribute('src')), 'preview shows Happy');
+
+  // Fake mic (a tone) should exceed a low threshold and make the avatar talk.
+  await page.click('.tab[data-tab="settingsTab"]');
+  await page.fill('#threshold', '5'); await page.locator('#threshold').dispatchEvent('change');
+  await page.waitForFunction(() => document.getElementById('talkBadge').textContent === 'talking', null, { timeout: 5000 });
+  assert(true, 'fake mic triggers talking');
+  await page.waitForFunction(() => /talk/.test(document.querySelector('#preview').contentDocument.getElementById('avatar').getAttribute('src')), null, { timeout: 3000 });
+  assert(true, 'overlay swaps to talking image');
+  await new Promise((r) => setTimeout(r, 300)); console.log(JSON.stringify(msgs.map((m) => m.event)));
+  assert(msgs.some((m) => m.event === 'talking' && m.talking), 'WS clients get talking event');
+  await page.screenshot({ path: '/tmp/ui-talking.png' });
+
+  // Raise threshold to 100: should go quiet.
+  await page.fill('#threshold', '100'); await page.locator('#threshold').dispatchEvent('change');
+  await page.waitForFunction(() => document.getElementById('talkBadge').textContent === 'quiet', null, { timeout: 3000 });
+  assert(true, 'threshold 100 stops talking');
+
+  // WS command switches state; UI + overlay follow.
+  ws.send(JSON.stringify({ cmd: 'setState', name: 'tilted' }));
+  await page.waitForFunction(() => document.querySelector('#stateList li.live .nm').textContent.startsWith('Tilted'), null, { timeout: 3000 });
+  assert(true, 'WS setState by name updates control panel');
+  await page.waitForFunction(() => /tilted-/.test(document.querySelector('#preview').contentDocument.getElementById('avatar').getAttribute('src')));
+  assert(true, 'overlay shows Tilted');
+
+  // Push-to-talk via WS.
+  ws.send(JSON.stringify({ cmd: 'talk', on: true }));
+  await page.waitForFunction(() => document.getElementById('talkBadge').textContent === 'talking');
+  ws.send(JSON.stringify({ cmd: 'talk', on: null }));
+  await page.waitForFunction(() => document.getElementById('talkBadge').textContent === 'quiet');
+  assert(true, 'WS push-to-talk on/off');
+
+  // Mute button.
+  await page.click('#muteBtn');
+  await page.waitForFunction(() => document.getElementById('talkBadge').textContent === 'muted');
+  assert(msgs.some((m) => m.event === 'muted' && m.muted), 'mute broadcasts');
+  await page.click('#muteBtn');
+
+  // Edit: rename state, add state, persists after reload.
+  await page.click('.tab[data-tab="avatarTab"]');
+  await page.click('#stateList li >> nth=0');
+  await page.fill('#stName', 'Happy Renamed');
+  await page.waitForTimeout(800);
+  await page.click('#addState');
+  await page.waitForTimeout(600);
+  await page.reload();
+  await page.waitForSelector('#stateList li');
+  const names = await page.locator('#stateList .nm').allTextContents();
+  assert(names.length === 3 && names[0].startsWith('Happy Renamed'), 'edits persist: ' + names.join(' | '));
+  await frame.locator('#empty').waitFor({ state: 'attached' });
+
+  // Bad commands.
+  msgs.length = 0;
+  ws.send('not json'); ws.send(JSON.stringify({ cmd: 'setState', name: 'nope' })); ws.send(JSON.stringify({ cmd: 'listStates' }));
+  await new Promise((r) => setTimeout(r, 300));
+  assert(msgs.filter((m) => m.event === 'error').length === 2, 'errors reported for bad input');
+  assert(msgs.some((m) => m.event === 'states' && m.states.length === 3), 'listStates works');
+
+  // Transparent overlay page on its own.
+  const ov = await browser.newPage({ viewport: { width: 400, height: 400 } });
+  await ov.goto(BASE + '/overlay/?bg=00ff00');
+  await ov.waitForSelector('#avatar[src]');
+  await ov.screenshot({ path: '/tmp/overlay-green.png' });
+  await page.click('.tab[data-tab="obsTab"]');
+  await page.screenshot({ path: '/tmp/ui-obs.png' });
+  await page.click('.tab[data-tab="settingsTab"]');
+  await page.screenshot({ path: '/tmp/ui-settings.png' });
+
+  assert(errors.length === 0, 'no page errors' + (errors.length ? ': ' + errors.join('; ') : ''));
+  ws.close();
+  await browser.close();
+  console.log('ALL PASSED');
+})().catch((e) => { console.error(e); process.exit(1); });
